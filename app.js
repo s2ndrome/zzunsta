@@ -469,7 +469,7 @@
             stack.length ? hb('back', 'data-back="1"', '뒤로') : '', me ? hb('gear', 'data-go="set"', '설정') : '');
         var btns = me
             ? (ownZu(a) ? '<button type="button" class="pill" data-edit="' + esc(id) + '">프로필 편집</button>' : '<button type="button" class="pill" disabled>프로필은 ' + esc(siteName(a)) + ' 에서 바꿔요</button>') +
-              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button>' : '')
+              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button><button type="button" class="pill" data-ask="1">게시물 부탁</button>' : '')
             : '<button type="button" class="pill' + (r ? '' : ' pri') + '" data-follow="' + esc(id) + '">' + (r === 'ok' ? '팔로잉' : r === 'pending' ? '요청됨' : (a.seesme && !a.see ? '맞팔로우 하기' : '팔로우')) + '</button>' +
               ((a.see || a.seesme) ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '');
         var links = String(a.links || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 3);
@@ -536,12 +536,20 @@
         var k = trKey(text), v = tr || trCache[k] || '', open = !!(trOpen[k] && v);
         return '<span class="trw"><button type="button" class="trb" data-trb="1" data-t="' + esc(text) + '" data-tr="' + esc(tr || '') + '">' + (open ? '번역 숨기기' : '번역 보기') + '</button><span class="' + cls + '"' + (open ? '' : ' hidden') + '>' + esc(v) + '</span></span>';
     }
+    async function trNet(t) {                      // 기기 번역이 없으면 (아이폰 등) 구글 번역으로 받아서 바로 밑에
+        try {
+            var r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=' + encodeURIComponent(t.slice(0, 1800)));
+            if (!r.ok) return '';
+            var j = await r.json();
+            return (j && j[0] || []).map(function (x) { return x && x[0] || ''; }).join('').trim();
+        } catch (e) { return ''; }
+    }
     async function trDevice(t) {
         try {
             if (!('Translator' in self)) return '';
             var src = /[぀-ヿ]/.test(t) ? 'ja' : /[一-鿿]/.test(t) ? 'zh' : /[Ѐ-ӿ]/.test(t) ? 'ru' : 'en';
             if ('LanguageDetector' in self) { try { var r = await (await LanguageDetector.create()).detect(t); if (r && r[0] && r[0].detectedLanguage) src = r[0].detectedLanguage; } catch (e) {} }
-            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) === 'unavailable') return '';
+            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) !== 'available') return '';
             return await (await Translator.create({ sourceLanguage: src, targetLanguage: 'ko' })).translate(t);
         } catch (e) { return ''; }
     }
@@ -551,8 +559,8 @@
         var t = b.dataset.t || '', k = trKey(t), box = b.nextElementSibling, v = b.dataset.tr || trCache[k] || '';
         if (trOpen[k] && !box.hidden) { delete trOpen[k]; box.hidden = true; b.textContent = '번역 보기'; return; }
         if (!v) {
-            b.textContent = '번역 중…'; v = await trDevice(t);
-            if (!v) { b.textContent = '번역 보기'; window.open('https://translate.google.com/?sl=auto&tl=ko&op=translate&text=' + encodeURIComponent(t.slice(0, 4000)), '_blank', 'noopener'); return; }
+            b.textContent = '번역 중…'; v = (await Promise.race([trDevice(t), new Promise(function (r) { setTimeout(function () { r(''); }, 2500); })])) || (await trNet(t));
+            if (!v) { b.textContent = '번역 보기'; box.textContent = '번역을 못 불러왔어요'; box.hidden = false; return; }
             trCache[k] = v; box.textContent = v;
         }
         trOpen[k] = 1; box.hidden = false; b.textContent = '번역 숨기기';
@@ -702,6 +710,7 @@
         var us = function (k, t) { return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b></span><small>' + (u[k] || 0) + ' / ' + lim[k] + '</small></div>' : ''; };
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
+            '<p class="grp-h">지금 게시물</p><div class="grp"><button type="button" class="row" data-ask="1"><span class="rt"><b>게시물 부탁하기</b><small>무엇을 올릴지 적어 두면 다음 차례에 올라와요</small></span></button></div>' + askState() +
             '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
             '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(charCfg.look || '') + '</textarea></label></div>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
@@ -903,10 +912,38 @@
         $$('[data-tab]').forEach(function (b) { b.onclick = function () { if (b.dataset.tab === 'prof') { stack = []; view = { p: 'prof', id: (cur() || {}).id }; render(); } else tab(b.dataset.tab); }; });
         $$('[data-tabgo]').forEach(function (b) { b.onclick = function () { tab(b.dataset.tabgo); }; });
         $$('[data-go]').forEach(function (b) { b.onclick = function () { go({ p: b.dataset.go }); }; });
+        $$('[data-ask]').forEach(function (b) { b.onclick = askSheet; });
         $$('[data-prof]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); go({ p: 'prof', id: b.dataset.prof }); }; });
         $$('[data-dmto]').forEach(function (b) { b.onclick = function () { openThread(b.dataset.dmto); }; });
         $$('[data-accs]').forEach(function (b) { b.onclick = accSheet; });
         $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; keep('zu_cur', null); keep('zu_adm', null); adm = null; view = { p: 'home' }; stack = []; render(); }; });
+    }
+    // 캐릭터에게 지금 게시물 부탁하기 (다음 일꾼 차례에 올라옴)
+    function askState() {
+        var c = charCfg || {};
+        if (c.ask_at) return '<div class="ask-st on"><b>부탁해 뒀어요</b>' + (c.ask_post ? '<span>' + esc(c.ask_post) + '</span>' : '') + '<small>보통 20분 안에 올라와요</small></div>';
+        var m = { ok: '지난 부탁: 올렸어요', limit: '지난 부탁: 오늘 게시물 한도가 차서 못 올렸어요', fail: '지난 부탁: 못 올렸어요. 다시 부탁해 주세요' }[c.ask_res];
+        return m ? '<div class="ask-st"><small>' + m + '</small></div>' : '';
+    }
+    async function askSheet() {
+        if (!charCfg || !charCfg.limits) { try { charCfg = Object.assign({}, charCfg || {}, await rpc('zu_char_get', {}) || {}); } catch (e) { return toast('캐릭터 설정을 못 불러왔어요', 2000); } }
+        var c = charCfg, u = c.usage || {}, lim = c.limits || {};
+        var left = lim.post != null && !c.has_key ? Math.max(0, lim.post - (u.post || 0)) : null;
+        sheet('게시물 부탁하기', '<div class="ask">' + askState() +
+            '<div class="grp"><label class="fld"><textarea id="askT" rows="3" maxlength="300" placeholder="어떤 게시물? (비워 두면 알아서)&#10;예: 비 오는 날 창밖 보면서 커피">' + (c.ask_at ? esc(c.ask_post || '') : '') + '</textarea></label>' +
+            '<label class="row"><span class="rt"><b>사진도 같이</b><small>' + (c.has_key ? '내 키로 그려요' : '오늘 사진 한도 안에서') + '</small></span><input type="checkbox" class="sw" id="askI"' + ((c.ask_at ? c.ask_img : c.auto_img) ? ' checked' : '') + '></label></div>' +
+            '<p class="desc">다음 차례에 바로 올라와요 (보통 20분 안).' + (left != null ? ' 오늘 남은 게시물 ' + left + '개.' : '') + '</p>' +
+            '<div class="ask-b">' + (c.ask_at ? '<button type="button" class="pill" id="askX">부탁 취소</button>' : '') + '<button type="button" class="pill pri" id="askGo">' + (c.ask_at ? '다시 부탁하기' : '부탁하기') + '</button></div></div>');
+        $('#askGo').onclick = async function () {
+            var b = this, note = $('#askT').value.trim().slice(0, 300), img = $('#askI').checked;
+            if (left === 0) return toast('오늘 게시물 한도를 다 썼어요. 내 AI 키를 넣으면 한도가 없어져요', 2800);
+            b.disabled = true;
+            try { await rpc('zu_char_ask', { note: note, img: img }); Object.assign(charCfg, { ask_at: new Date().toISOString(), ask_post: note, ask_img: img }); closeSheet(); toast('부탁했어요. 곧 올라와요', 2000); render(); }
+            catch (e) { b.disabled = false; toast('부탁을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2800); }
+        };
+        if ($('#askX')) $('#askX').onclick = async function () {
+            try { await rpc('zu_char_ask', { note: null, img: false }); charCfg.ask_at = null; closeSheet(); toast('부탁을 취소했어요'); render(); } catch (e) { toast('못 취소했어요'); }
+        };
     }
     function sheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; paintImgs($('#sheetBody')); }
     function closeSheet() { $('#sheet').hidden = true; }

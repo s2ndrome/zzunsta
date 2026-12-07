@@ -288,3 +288,14 @@ html, body { overflow-x: clip; max-width: 100%; }
 .dm-who b, .dm-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbar { box-sizing: border-box; }
 .dbar input { min-width: 0; }
+
+/* 게시물 부탁하기 */
+.ask { padding: 12px 16px 4px; }
+.ask .grp { margin: 0; }
+.ask-st { display: flex; flex-direction: column; gap: 2px; margin: 8px 16px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 13px; }
+.ask .ask-st { margin: 0 0 10px; }
+.ask-st small { color: var(--sub); font-size: 12px; }
+.ask-st.on b { color: var(--blue); }
+.ask-b { display: flex; gap: 8px; margin-top: 10px; }
+.ask-b .pill { flex: 1; height: 40px; }
+button.row { width: 100%; text-align: left; }

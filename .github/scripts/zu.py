@@ -302,27 +302,50 @@ def run_char(c, worlds):
             if t:
                 acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
 
-    # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑)
-    if c.get('auto_post', True) and time.time() < DEADLINE:
+    # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
+    def make_post(note='', want_img=None):
+        recent = '\n'.join('- ' + (p.get('text') or '')[:120] for p in sorted(mine, key=lambda p: p.get('at') or '')[-5:])
+        q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
+             (f"# 주인이 부탁한 게시물 (이 내용으로, 캐릭터답게)\n{note}\n\n" if note else '') +
+             '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게.\n'
+             '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
+        r = parse(gemini(sysp, q))
+        t = str((r or {}).get('text') or '').strip()[:2200]
+        if not t:
+            return None
+        post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
+        desc = str(r.get('photo') or '').strip()[:300]
+        if desc and (c.get('auto_img') if want_img is None else want_img) and rpc('zu_use', {'o': o, 'k': 'img'}):
+            img = gemini_img(desc, str(c.get('look') or '').strip()[:2000])
+            if img:
+                post['image'], post['photo_desc'] = img, desc
+        return post
+
+    asked = None
+    if c.get('ask_at') and time.time() < DEADLINE:
+        if not rpc('zu_use', {'o': o, 'k': 'post'}):
+            asked = 'limit'
+        else:
+            try:
+                post = make_post(str(c.get('ask_post') or '').strip()[:300], bool(c.get('ask_img')))
+            except Exception as e:
+                err('부탁 ' + type(e).__name__)
+                post = None
+            if post:
+                acts.append(post)
+                posted, asked = True, 'ok'
+            else:
+                asked = 'fail'
+    elif c.get('auto_post', True) and time.time() < DEADLINE:
         last = ts(c['last_post']) if c.get('last_post') else None
         hours = 99 if last is None else (now() - last).total_seconds() / 3600
         if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) and rpc('zu_use', {'o': o, 'k': 'post'}):
-            recent = '\n'.join('- ' + (p.get('text') or '')[:120] for p in sorted(mine, key=lambda p: p.get('at') or '')[-5:])
-            q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
-                 '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게.\n'
-                 '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
-            r = parse(gemini(sysp, q))
-            t = str((r or {}).get('text') or '').strip()[:2200]
-            if t:
-                post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
-                desc = str(r.get('photo') or '').strip()[:300]
-                if desc and c.get('auto_img') and rpc('zu_use', {'o': o, 'k': 'img'}):
-                    img = gemini_img(desc, str(c.get('look') or '').strip()[:2000])
-                    if img:
-                        post['image'], post['photo_desc'] = img, desc
+            post = make_post()
+            if post:
                 acts.append(post)
                 posted = True
 
+    bad = []
     if acts:
         res = rpc('zu_work_act', {'o': o, 'acts': acts}) or []
         bad = [x for x in res if isinstance(x, dict) and x.get('error')]
@@ -331,6 +354,10 @@ def run_char(c, worlds):
     if hold[0] is not None:
         newest = max(seen, min(newest, hold[0]))
     rpc('zu_work_done', {'acc': me, 'seen': newest.isoformat(), 'posted': posted})
+    if asked:
+        if asked == 'ok' and bad:
+            asked = 'fail'
+        rpc('zu_work_ask_done', {'acc': me, 'res': asked})
     return len(acts)
 
 
@@ -342,12 +369,13 @@ def main():
     shared = bool(keys()) or bool(MOCK)
     worlds = rpc('zu_work_worlds') or {}
     random.shuffle(chars)
+    chars.sort(key=lambda c: not c.get('ask_at'))      # 부탁받은 캐릭터 먼저
     done = n = 0
     for c in chars:
         if time.time() > DEADLINE:
             err('시간 초과로 남김')
             break
-        if not (c.get('auto_reply', True) or c.get('auto_post', True)):
+        if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
             continue
         USE.update(keys=None, models=None, img=None)
         if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
