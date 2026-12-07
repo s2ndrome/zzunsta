@@ -587,7 +587,7 @@
         top('제보함', hb('back', 'data-back="1"', '뒤로'));
         if (!reps) {
             m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
-            rpc('zu_reports', {}).then(function (r) { reps = r || []; if (view.p === 'rep') render(); }).catch(function () { reps = []; toast('못 불러왔어요'); if (view.p === 'rep') render(); });
+            rpc('zu_reports', {}).then(function (r) { reps = r || []; if (view.p === 'rep') render(); }).catch(function () { reps = []; toast('못 불러왔어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요', 4000); if (view.p === 'rep') render(); });
             return;
         }
         m.innerHTML = reps.length ? '<div class="lst">' + reps.map(function (r) {
@@ -601,14 +601,14 @@
         }; });
     }
     // ---- 공용 세계관 (관리자): 여러 개 · 캐릭터 주인이 하나 고름
-    var worlds = null;
+    var worlds = null, worldsErr = '';
     function loadWorlds() {
-        return rpc('zu_worlds_get', {}).then(function (r) { worlds = r || []; }).catch(function () { worlds = worlds || []; toast('못 불러왔어요'); });
+        return rpc('zu_worlds_get', {}).then(function (r) { worlds = r || []; worldsErr = ''; }).catch(function (e) { worlds = worlds || []; worldsErr = e && e.status !== 404 ? '못 불러왔어요 (오류 ' + (e.status || e.message) + '). 잠시 뒤 다시 열어 주세요' : '못 불러왔어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요'; });
     }
     function renderWorld(m) {
         top('공용 세계관', hb('back', 'data-back="1"', '뒤로'), hb('plus', 'data-wnew="1"', '새 세계관'));
         if (!worlds) { m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon(); loadWorlds().then(function () { if (view.p === 'world') render(); }); return; }
-        m.innerHTML = '<div class="page"><p class="desc">관리자만 만들고 고칠 수 있어요. 캐릭터 주인이 캐릭터 설정에서 하나를 고르면, 그 캐릭터는 그 세계관 안에서 게시물 · 디엠 · 댓글을 써요.</p>' +
+        m.innerHTML = '<div class="page">' + (worldsErr ? '<p class="desc" style="color:var(--red)">' + esc(worldsErr) + '</p>' : '') + '<p class="desc">관리자만 만들고 고칠 수 있어요. 캐릭터 주인이 캐릭터 설정에서 하나를 고르면, 그 캐릭터는 그 세계관 안에서 게시물 · 디엠 · 댓글을 써요.</p>' +
             (worlds.length ? '<div class="grp">' + worlds.map(function (w) {
                 return '<button type="button" class="row" data-wed="' + w.id + '"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>' + esc(w.name) + '</b><small>' +
                     esc(String(w.text || '').replace(/\s+/g, ' ').slice(0, 50) || '(비어 있음)') + ' · 캐릭터 ' + (w.used || 0) + '명</small></span><span class="chev">' + ic('chev') + '</span></button>';
@@ -628,7 +628,7 @@
             var n = $('#wN').value.trim(); if (!n) return toast('이름을 적어 주세요');
             this.disabled = true;
             try { await rpc('zu_world_save', { wid: w.id, nm: n, t: $('#wT').value }); await loadWorlds(); toast('저장했어요'); goBack(); }
-            catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
+            catch (e) { this.disabled = false; toast('저장을 못 했어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요', 4000); }
         };
         var d = $('#wDel'); if (d) d.onclick = async function () {
             if (!confirm('\'' + w.name + '\' 세계관을 지울까요?')) return;
