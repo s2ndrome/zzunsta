@@ -1,0 +1,35 @@
+# 오류 · 버그 제보가 새로 오면 GitHub 이슈로 알림 (저장소 주인에게 GitHub 알림 · 메일이 감)
+#   공개 저장소라 이슈에는 제보 내용을 안 적음. 내용은 zzunsta → 설정 → 관리자 → 제보함 에서 봄
+#   필요한 Secret: SUPABASE_SERVICE_KEY (Supabase → Project Settings → API Keys 의 secret 키. 사이트 코드에는 절대 안 넣음)
+name: notify
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+concurrency:
+  group: notify
+  cancel-in-progress: false
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: new reports
+        env:
+          SB_URL: https://deduzyzoumbinwynwejz.supabase.co
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "$SB_SERVICE" ]; then echo "SUPABASE_SERVICE_KEY 가 없어서 건너뜀"; exit 0; fi
+          AUTH=()
+          case "$SB_SERVICE" in eyJ*) AUTH=(-H "Authorization: Bearer $SB_SERVICE");; esac
+          n=$(curl -sS -f -X POST "$SB_URL/rest/v1/rpc/zu_reports_notify" -H "apikey: $SB_SERVICE" "${AUTH[@]}" -H 'Content-Type: application/json' -d '{}' 2>/dev/null) || { echo "서버에 못 물어봄"; exit 0; }
+          n=$(echo "$n" | tr -dc '0-9'); n=${n:-0}
+          echo "새 제보: $n"
+          if [ "$n" -gt 0 ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="새 오류 · 버그 제보 ${n}개" \
+              -f body="@$OWNER 새 제보가 ${n}개 왔어요. zzunsta → 설정 → 관리자 → 제보함 에서 내용을 확인하세요. (공개 저장소라 내용은 여기에 안 적어요)" >/dev/null
+          fi

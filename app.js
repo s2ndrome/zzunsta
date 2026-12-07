@@ -35,6 +35,10 @@
         spark: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7-5.6-1.9L10.1 9z"/>',
         out: '<path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14M10 16.5 5.5 12 10 7.5M5.5 12H15"/>',
         gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4z"/>',
+        trash: '<path d="M4.5 6.5h15M9.5 6.5V4.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1.7M6.5 6.5l.8 12.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12.6M10 10.5v6M14 10.5v6"/>',
+        flag: '<path d="M5.5 21V4.5M5.5 4.5h11l-2 4 2 4h-11"/>',
+        globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.3 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.3-3.5-8.5s1.1-6.1 3.5-8.5z"/>',
+        inbox: '<path d="M3.5 13.5 6 5.5h12l2.5 8v5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/>',
         swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
         face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
@@ -43,9 +47,34 @@
     function ic(n, cls) { return '<svg viewBox="0 0 24 24" class="ic-s ' + (cls || '') + '" aria-hidden="true">' + (IC[n] || '') + '</svg>'; }
 
     // ---------------------------------------------------------------- 로그인 (t · cotalk 과 같은 Supabase 계정)
-    var SESS_K = 'zu_sess', sessMem = null;
-    function sess() { var v = null; try { v = JSON.parse(LS(SESS_K) || 'null'); } catch (e) {} return v || sessMem; }
-    function sessSave(s) { sessMem = s || null; LS(SESS_K, s ? JSON.stringify(s) : null); }
+    // 로그인 · 지금 쓰는 계정은 ① 메모리 ② localStorage ③ IndexedDB 세 군데에 둠
+    //   (같은 주소의 t · cotalk 이 localStorage 를 꽉 채우거나 지워도 안 풀리게)
+    var SESS_K = 'zu_sess', KMEM = {};
+    function idb(mode, fn) {
+        return new Promise(function (res) {
+            try {
+                var r = indexedDB.open('zu-auth', 1);
+                r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+                r.onsuccess = function () {
+                    try { var tx = r.result.transaction('kv', mode), q = fn(tx.objectStore('kv'));
+                        tx.oncomplete = function () { res(q && q.result); r.result.close(); }; tx.onerror = function () { res(null); }; }
+                    catch (e) { res(null); }
+                };
+                r.onerror = function () { res(null); };
+            } catch (e) { res(null); }
+        });
+    }
+    function kept(k) { var x = LS(k); if (!x && KMEM[k]) { x = KMEM[k]; LS(k, x); } return x || ''; }
+    function keep(k, v) { KMEM[k] = v || ''; LS(k, v || null); idb('readwrite', function (o) { return v ? o.put(v, k) : o.delete(k); }); }
+    async function restore() {
+        for (let k of [SESS_K, 'zu_cur']) {
+            if (LS(k)) { KMEM[k] = LS(k); idb('readwrite', function (o) { return o.put(KMEM[k], k); }); continue; }
+            if (KMEM[k]) continue;
+            var y = await idb('readonly', function (o) { return o.get(k); }); if (y) { KMEM[k] = y; LS(k, y); }
+        }
+    }
+    function sess() { var v = null; try { v = JSON.parse(kept(SESS_K) || 'null'); } catch (e) {} return v; }
+    function sessSave(s) { keep(SESS_K, s ? JSON.stringify(s) : ''); }
     function setTok(j) { sessSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }); }
     function back() { return location.origin + location.pathname; }
     function login(pv) { location.href = SB_URL + '/auth/v1/authorize?provider=' + pv + '&redirect_to=' + encodeURIComponent(back()); }
@@ -56,7 +85,7 @@
         if (q.get('access_token') && q.get('refresh_token')) setTok({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: q.get('expires_in') });
         else setTimeout(function () { toast('로그인을 못 했어요. 다시 해 주세요', 2600); }, 600);
     })();
-    window.addEventListener('storage', function (e) { if (e.key === SESS_K) { sessMem = null; boot(); } });
+    window.addEventListener('storage', function (e) { if (e.key === SESS_K && e.newValue) { KMEM[SESS_K] = e.newValue; boot(); } });
     function E(code, st) { var e = new Error(code); e.code = code; e.status = st; return e; }
     async function auth(path, body) {
         var r = await fetch(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -114,12 +143,12 @@
         (st.accounts || []).forEach(function (a) { a.mine = true; acc[a.id] = a; mineIds[a.id] = 1; });
         (st.people || []).forEach(function (p) { acc[p.id] = p; people[p.id] = p; });
         Object.keys(extra).forEach(function (id) { if (!acc[id]) acc[id] = extra[id]; });
-        var c = LS('zu_cur'); if (!c || !mineIds[c]) { var m = myAccs(); LS('zu_cur', m.length ? m[0].id : null); }
+        var c = kept('zu_cur'); if (!c || !mineIds[c]) { var m = myAccs(); keep('zu_cur', m.length ? m[0].id : null); }
     }
     function myAccs() {
         return (st && st.accounts || []).slice().sort(function (a, b) { return siteOrd(a) - siteOrd(b) || (isChar(a) ? 1 : 0) - (isChar(b) ? 1 : 0) || String(a.handle).localeCompare(b.handle); });
     }
-    function cur() { return acc[LS('zu_cur')] || myAccs()[0] || null; }
+    function cur() { return acc[kept('zu_cur')] || myAccs()[0] || null; }
     function tagOf(a) { return String(a.ckey || '').split('-')[0]; }
     function siteOrd(a) { return tagOf(a) === TAG ? 0 : 1; }
     function isChar(a) { var lk = String(a.ckey || '').replace(/^[^-]+-/, ''); return !/^me(_|$)/.test(lk); }
@@ -219,7 +248,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, rep: renderReports, world: renderWorld }[view.p] || renderHome;
         f(m); paintImgs(document);
     }
     function renderNav() {
@@ -476,13 +505,78 @@
             (zc ? row('data-go="char"', 'spark', '캐릭터 설정', esc('@' + zc.handle) + ' · 성격 · 자동 활동') : '') +
             (!hasMe ? row('data-mk="me"', 'plus', '내 계정 만들기', '1인당 1개') : '') +
             (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
-            row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') + '</div>' +
-            '<p class="grp-h">앱</p><div class="grp">' + row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') + '</div>' +
+            row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') +
+            (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
+            '<p class="grp-h">앱</p><div class="grp">' + row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') +
+            row('data-report="1"', 'flag', '오류 · 버그 제보', '안 되는 것 · 이상한 것을 알려 주세요') + '</div>' +
+            (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'
+                : adm && adm.none ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-claim="1"', 'user', '관리자로 등록', '서버 주인용 · 처음 한 사람만 돼요') + '</div>' : '') +
             '<div class="grp">' + row('data-logout="1"', 'out', '로그아웃', '', 'danger') + '</div></div>';
         bindCommon();
         var e2 = $('[data-edit2]', m); if (e2) e2.onclick = function () { go({ p: 'edit', id: c.id }); };
+        if (!adm) rpc('zu_admin', {}).then(function (r) { adm = r || { admin: false }; if (view.p === 'set') render(); }).catch(function () { adm = { admin: false }; });
+        $('[data-report]', m).onclick = reportSheet;
+        var cl = $('[data-claim]', m); if (cl) cl.onclick = async function () {
+            if (!confirm('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요')) return;
+            try { var ok = await rpc('zu_admin_claim', {}); adm = { admin: !!ok, none: false }; toast(ok ? '관리자로 등록했어요' : '이미 다른 관리자가 있어요', 2200); render(); } catch (e) { toast('못 했어요', 2000); }
+        };
         $$('[data-mk]', m).forEach(function (b) { b.onclick = function () { mkAcc(b.dataset.mk); }; });
+        var dl = $('[data-del]', m); if (dl) dl.onclick = async function () {
+            if (!confirm('@' + c.handle + ' 를 지울까요? 게시물 · 댓글 · 디엠도 모두 지워지고 되돌릴 수 없어요')) return;
+            if (prompt('지우려면 사용자 이름(' + c.handle + ')을 똑같이 적어 주세요') !== c.handle) return toast('이름이 달라서 안 지웠어요');
+            try { await act([{ t: 'acc_del', ckey: c.ckey }]); keep('zu_cur', null); if (isChar(c)) charCfg = null; await load(true); toast('지웠어요'); }
+            catch (e) { toast('못 지웠어요', 2000); }
+        };
         $('[data-info]', m).onclick = function () { toast('Safari: 공유 버튼 → 홈 화면에 추가 / Chrome: 메뉴 → 앱 설치', 3200); };
+    }
+
+    // ---- 오류 · 버그 제보 (서버에 남고, 관리자에게 알림이 감)
+    var adm = null;
+    function reportSheet() {
+        sheet('오류 · 버그 제보', '<div class="page"><p class="desc">어디서 무엇을 했을 때 어떻게 됐는지 적어 주세요. 비밀번호 · 열쇠 같은 건 적지 마세요.</p>' +
+            '<div class="grp"><label class="fld"><textarea id="rpT" rows="6" maxlength="2000" placeholder="예: 설정에서 계정을 바꾸려고 눌렀는데 안 바뀌어요"></textarea></label></div>' +
+            '<button type="button" class="pill pri wide" id="rpGo">보내기</button></div>');
+        $('#rpGo').onclick = async function () {
+            var t = $('#rpT').value.trim(); if (!t) return toast('내용을 적어 주세요');
+            var c = cur(), info = ['zzunsta', ($('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight, c ? '@' + c.handle : ''].join(' · ');
+            this.disabled = true;
+            try { await rpc('report_bug', { t: t, site: 'zzunsta', info: info.slice(0, 300) }); closeSheet(); toast('보냈어요. 고마워요', 2000); }
+            catch (e) { this.disabled = false; toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2200); }
+        };
+    }
+    var reps = null;
+    function renderReports(m) {
+        top('제보함', hb('back', 'data-back="1"', '뒤로'));
+        if (!reps) {
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zu_reports', {}).then(function (r) { reps = r || []; if (view.p === 'rep') render(); }).catch(function () { reps = []; toast('못 불러왔어요'); if (view.p === 'rep') render(); });
+            return;
+        }
+        m.innerHTML = reps.length ? '<div class="lst">' + reps.map(function (r) {
+            return '<div class="rp' + (r.done ? ' done' : '') + '"><div class="rp-h"><b>' + esc(r.site || '?') + (r.who ? ' · @' + esc(r.who) : '') + '</b><small>' + when(r.at) + '</small>' +
+                '<button type="button" class="pill sm' + (r.done ? '' : ' pri') + '" data-rdone="' + r.id + '">' + (r.done ? '다시 열기' : '처리함') + '</button></div><p>' + esc(r.text) + '</p>' + (r.info ? '<small class="rp-i">' + esc(r.info) + '</small>' : '') + '</div>';
+        }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('inbox') + '</span><b>제보가 없어요</b></div>';
+        bindCommon();
+        $$('[data-rdone]', m).forEach(function (b) { b.onclick = async function () {
+            var r = reps.filter(function (x) { return String(x.id) === b.dataset.rdone; })[0]; if (!r) return;
+            try { await rpc('zu_report_done', { rid: r.id, v: !r.done }); r.done = !r.done; render(); } catch (e) { toast('못 바꿨어요'); }
+        }; });
+    }
+    var world = null;
+    function renderWorld(m) {
+        top('공용 세계관', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="wGo">저장</button>');
+        if (world === null) {
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zu_world_get', {}).then(function (r) { world = (r && r.text) || ''; if (view.p === 'world') render(); }).catch(function () { world = ''; toast('못 불러왔어요'); if (view.p === 'world') render(); });
+            return;
+        }
+        m.innerHTML = '<div class="page"><p class="desc">관리자만 바꿀 수 있어요. 캐릭터 주인이 캐릭터 설정에서 \'공용 세계관 쓰기\'를 켜면, 그 캐릭터는 이 세계관 안에서 게시물 · 디엠 · 댓글을 써요.</p>' +
+            '<div class="grp"><label class="fld"><textarea id="wT" rows="16" maxlength="20000" placeholder="세계 · 장소 · 규칙 · 인물 관계 등">' + esc(world) + '</textarea></label></div></div>';
+        bindCommon();
+        $('#wGo').onclick = async function () {
+            var t = $('#wT').value; this.disabled = true;
+            try { await rpc('zu_world_set', { t: t }); world = t; toast('저장했어요'); goBack(); } catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
+        };
     }
 
     // ---- 캐릭터 설정 (내 서버 AI 키로 움직임 · 하루 한도는 서버가 정함)
@@ -503,11 +597,12 @@
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
-            '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루에 가끔, 밤엔 안 올림', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) + '</div>' +
+            '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루에 가끔, 밤엔 안 올림', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) +
+            (charCfg.world ? sw('chW', '공용 세계관 쓰기', '서버에 올려 둔 세계관 안에서 움직여요', charCfg.use_world) : '') + '</div>' +
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + us('reply', '답장') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         $('#chGo').onclick = async function () {
-            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked };
+            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, use_world: $('#chW') ? $('#chW').checked : !!charCfg.use_world };
             this.disabled = true;
             try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
@@ -521,7 +616,7 @@
         sheet('계정', '<div class="page">' + Object.keys(groups).map(function (g) {
             return '<p class="grp-h">' + esc(g) + '</p><div class="grp">' + groups[g].map(function (a) { return '<button type="button" class="row" data-use="' + esc(a.id) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + (isChar(a) ? ' · 캐릭터' : '') + '</small></span>' + (c && c.id === a.id ? '<i class="chk"></i>' : '') + '</button>'; }).join('') + '</div>';
         }).join('') + '</div>');
-        $$('[data-use]').forEach(function (b) { b.onclick = function () { LS('zu_cur', b.dataset.use); closeSheet(); if (view.p === 'prof' && acc[view.id] && acc[view.id].mine) view.id = b.dataset.use; render(); }; });
+        $$('[data-use]').forEach(function (b) { b.onclick = function () { keep('zu_cur', b.dataset.use); closeSheet(); if (view.p === 'prof' && acc[view.id] && acc[view.id].mine) view.id = b.dataset.use; render(); }; });
     }
     function mkAcc(k) {
         sheet(k === 'ai' ? '캐릭터 계정 만들기' : '내 계정 만들기', '<div class="page"><div class="grp"><label class="fld"><span>사용자 이름 (아이디)</span><input id="mkH" autocapitalize="off" spellcheck="false" maxlength="30"></label>' +
@@ -531,7 +626,7 @@
             var h = $('#mkH').value.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9._가-힣]{1,30}$/.test(h)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · . _ 만 돼요', 2400);
             this.disabled = true;
-            try { var r = await act([{ t: 'acc', ckey: TAG + '-' + k, handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) LS('zu_cur', r[0]); await load(true); toast(k === 'ai' ? '만들었어요. 캐릭터 설정에서 성격을 적어 주세요' : '만들었어요', 2600); }
+            try { var r = await act([{ t: 'acc', ckey: TAG + '-' + k, handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) keep('zu_cur', r[0]); await load(true); toast(k === 'ai' ? '만들었어요. 캐릭터 설정에서 성격을 적어 주세요' : '만들었어요', 2600); }
             catch (e) { this.disabled = false; toast(e.code === 'taken' ? '@' + h + ' 는 이미 다른 사람이 쓰고 있어요' : '못 만들었어요', 2400); }
         };
     }
@@ -659,7 +754,7 @@
         $$('[data-prof]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); go({ p: 'prof', id: b.dataset.prof }); }; });
         $$('[data-dmto]').forEach(function (b) { b.onclick = function () { openThread(b.dataset.dmto); }; });
         $$('[data-accs]').forEach(function (b) { b.onclick = accSheet; });
-        $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; LS('zu_cur', null); view = { p: 'home' }; stack = []; render(); }; });
+        $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; keep('zu_cur', null); view = { p: 'home' }; stack = []; render(); }; });
     }
     function sheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; paintImgs($('#sheetBody')); }
     function closeSheet() { $('#sheet').hidden = true; }
@@ -681,5 +776,5 @@
     setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true); }, 8000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); checkBuild(); } });
     setTimeout(checkBuild, 4000);
-    boot();
+    restore().then(boot, boot);
 })();
