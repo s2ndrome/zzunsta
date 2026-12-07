@@ -172,12 +172,20 @@
         (st.follows || []).forEach(function (f) { var b = acc[f.followee]; if (f.status === 'ok' && b && isChar(b)) add(f.followee, f.follower, 'ok'); });
         folSt = st; folC = out; return out;
     }
-    function followers(id) { return fol().filter(function (f) { return f.followee === id && f.status === 'ok'; }); }
-    function following(id) { return fol().filter(function (f) { return f.follower === id && f.status === 'ok'; }); }
-    function relOf(id) {        // 지금 계정 → 그 계정
-        var c = cur(); if (!c) return '';
-        var f = fol().filter(function (x) { return x.follower === c.id && x.followee === id; })[0];
-        return f ? f.status : '';
+    function mineId(x) { var a = acc[x]; return !!(a && a.mine); }
+    function uniq(l, k) { var seen = {}; return l.filter(function (f) { if (seen[f[k]]) return false; seen[f[k]] = 1; return true; }); }
+    function followers(id) {
+        var me = mineId(id);
+        return uniq(fol().filter(function (f) { return f.status === 'ok' && (f.followee === id || (me && mineId(f.followee) && !mineId(f.follower))); }), 'follower');
+    }
+    function following(id) {
+        var me = mineId(id);
+        return uniq(fol().filter(function (f) { return f.status === 'ok' && (f.follower === id || (me && mineId(f.follower) && !mineId(f.followee))); }), 'followee');
+    }
+    function relOf(id) {        // 나(내 계정 전부) → 그 계정: 하나라도 팔로우 중이면 팔로잉
+        if (!cur()) return '';
+        var l = fol().filter(function (x) { return mineId(x.follower) && x.followee === id; });
+        return l.some(function (x) { return x.status === 'ok'; }) ? 'ok' : l.length ? l[0].status : '';
     }
     function canSeeOwner(a) { return a && (a.mine || a.see); }
     function mutual(a) { return a && (a.mine || (a.see && a.seesme)); }
@@ -461,7 +469,12 @@
     }
     async function followToggle(id) {
         var c = cur(), r = relOf(id); if (!c) return;
-        if (r) { if (!confirm(r === 'ok' ? '팔로우를 취소할까요?' : '요청을 취소할까요?')) return; try { await act([{ t: 'unfollow', ckey: c.ckey, to: id }]); } catch (e) { toast('못 했어요'); } }
+        if (r) {
+            if (!confirm(r === 'ok' ? '팔로우를 취소할까요? (t · cotalk 계정으로 한 팔로우도 같이 취소돼요)' : '요청을 취소할까요?')) return;
+            var by = ((st && st.follows) || []).filter(function (f) { return f.followee === id && mineId(f.follower); }).map(function (f) { return acc[f.follower]; }).filter(Boolean);
+            if (!by.length) by = [c];
+            try { await act(by.map(function (a) { return { t: 'unfollow', ckey: a.ckey, to: id }; })); } catch (e) { toast('못 했어요'); }
+        }
         else { try { await act([{ t: 'follow', ckey: c.ckey, to: id }]); toast(acc[id] && acc[id].seesme ? '팔로우했어요' : '팔로우 요청을 보냈어요. 수락하면 게시물이 보여요', 2200); } catch (e) { toast('못 했어요'); } }
         load(true);
     }
