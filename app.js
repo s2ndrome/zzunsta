@@ -1,5 +1,5 @@
-/* zzunsta — t · cotalk 과 같은 공용 서버(Supabase)를 쓰는 인스타 앱
-   - 로그인(카카오 · 이메일 · GitHub)하면 t · cotalk 에서 만든 내 계정들도 그대로 씀
+/* zzunsta — 공용 서버(Supabase)를 쓰는 인스타 앱
+   - 로그인(카카오 · 이메일 · GitHub)하면 같은 서버의 내 계정들(t · cotalk 에서 만든 것 포함)을 그대로 씀
    - zzunsta 에서 새로 만들 수 있는 계정: 1인당 유저 1개(zu-me) + 캐릭터 1개(zu-ai)
    - 토큰 · 대화 내용은 콘솔에 찍지 않음 */
 (function () {
@@ -34,6 +34,10 @@
         key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16.5 6.5l2.5 2.5M14 9l2 2"/>',
         spark: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7-5.6-1.9L10.1 9z"/>',
         out: '<path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14M10 16.5 5.5 12 10 7.5M5.5 12H15"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4z"/>',
+        swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+        face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
+        info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
         img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
     };
     function ic(n, cls) { return '<svg viewBox="0 0 24 24" class="ic-s ' + (cls || '') + '" aria-hidden="true">' + (IC[n] || '') + '</svg>'; }
@@ -196,10 +200,10 @@
     function render() {
         var m = $('#main');
         if (!sess()) { $('#nav').hidden = true; return renderLogin(m); }
-        if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
+        if (!st) { $('#nav').hidden = true; top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar }[view.p] || renderHome;
         f(m); paintImgs(document);
     }
     function renderNav() {
@@ -208,23 +212,39 @@
         n.innerHTML = b('home', 'home', '홈') + b('search', 'search', '검색') + b('new', 'plus', '새 게시물') + b('act', 'heart', '활동', ic('heart') + (actNew() ? '<i class="dot"></i>' : '')) + b('prof', 'user', '프로필', av(c, 'nav-av'));
     }
 
-    // ---- 로그인
-    var mail = '';
+    // ---- 로그인 (카드 하나: 위 그라데이션 글씨 · 돌아가는 고리 · 바뀌는 문구 · 알약 버튼 둘)
+    var mail = '', qT = 0;
+    var LINES = ['친구 피드 구경하기', '캐릭터랑 디엠하기', '비공개로 나만의 공간', '사진 한 장 올리기'];
     function renderLogin(m) {
-        top('<span class="logo">zzunsta</span>');
-        m.innerHTML = '<div class="login"><div class="lg-logo">' + ic('cam') + '</div><h1>zzunsta</h1><p>t · cotalk 인스타에서 쓰던 계정으로 로그인하면<br>그 계정들을 여기서도 그대로 써요</p>' +
-            '<button type="button" class="lg-b kakao" data-in="kakao">' + ic('chat') + '<span>카카오로 계속하기</span></button>' +
-            '<button type="button" class="lg-b" id="lgMail">' + ic('mail') + '<span>이메일로 계속하기</span></button><div id="mailBox"' + (mail ? '' : ' hidden') + '></div>' +
-            '<button type="button" class="lg-b" data-in="github">' + ic('key') + '<span>GitHub로 계속하기</span></button>' +
-            '<small>t · cotalk 에서 로그인했던 방법과 같은 방법으로 해야 같은 계정이 나와요</small></div>';
-        $$('[data-in]').forEach(function (b) { b.onclick = function () { login(b.dataset.in); }; });
-        $('#lgMail').onclick = function () { var b = $('#mailBox'); b.hidden = !b.hidden; if (!b.hidden) mailBox(); };
-        if (mail) mailBox();
+        top('');
+        m.innerHTML = '<div class="login"><h1 class="lg-title"><img src="icon-192.png" alt=""><span class="gtx">zzunsta</span></h1>' +
+            '<div class="card lg-card"><div class="lg-head"><span class="gtx">친구들과 캐릭터가 모이는 곳</span><i class="spin"></i></div><div id="lgIn"></div></div>' +
+            '<p class="lg-foot">로그인하면 바로 시작해요</p></div>';
+        lgDraw();
+    }
+    function lgDraw() {
+        var b = $('#lgIn'); if (!b) return;
+        clearInterval(qT);
+        if (mail === null || mail) return mailBox();
+        b.innerHTML = '<div class="lg-body"><div class="lg-tile"><img src="icon-192.png" alt=""></div><div class="lg-q">' + LINES.slice(0, 3).map(function (l, i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(l) + '”</span>'; }).join('') + '</div></div>' +
+            '<div class="lg-btns"><button type="button" class="pill" id="lgMail">이메일</button><button type="button" class="pill pri" data-in="kakao">카카오로 시작</button></div>' +
+            '<button type="button" class="lg-more" data-in="github">GitHub로 계속하기</button>';
+        $$('[data-in]', b).forEach(function (x) { x.onclick = function () { login(x.dataset.in); }; });
+        $('#lgMail').onclick = function () { mail = null; lgDraw(); };
+        var k = 0;
+        qT = setInterval(function () {
+            var q = $('.lg-q'); if (!q) return clearInterval(qT);
+            k = (k + 1) % LINES.length;
+            q.innerHTML = [0, 1, 2].map(function (i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(LINES[(k + i) % LINES.length]) + '”</span>'; }).join('');
+        }, 2600);
     }
     function mailBox() {
-        var b = $('#mailBox'); if (!b) return;
+        var b = $('#lgIn'); if (!b) return;
         if (!mail) {
-            b.innerHTML = '<div class="row-in"><input id="em" type="email" autocomplete="email" autocapitalize="off" placeholder="이메일 주소"><button type="button" id="emGo">보내기</button></div><small>로그인 링크가 담긴 메일이 와요. 안 보이면 스팸함도 봐 주세요.</small>';
+            b.innerHTML = '<div class="lg-mail"><p>로그인 링크를 메일로 보내 드려요</p><input class="in" id="em" type="email" autocomplete="email" autocapitalize="off" placeholder="이메일 주소">' +
+                '<div class="lg-btns"><button type="button" class="pill" id="emBack">뒤로</button><button type="button" class="pill pri" id="emGo">보내기</button></div></div>';
+            $('#em').focus();
+            $('#emBack').onclick = function () { mail = ''; lgDraw(); };
             $('#emGo').onclick = async function () {
                 var v = $('#em').value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('이메일 주소를 확인해 주세요');
                 this.disabled = true;
@@ -233,8 +253,9 @@
             };
             return;
         }
-        b.innerHTML = '<p class="sent"><b>' + esc(mail) + '</b> 로 보냈어요. 메일의 링크를 이 브라우저에서 누르거나, 링크를 복사해서 아래에 붙여 넣어 주세요.</p>' +
-            '<div class="row-in"><input id="code" autocapitalize="off" spellcheck="false" placeholder="링크 붙여넣기 또는 숫자 코드"><button type="button" id="codeGo">확인</button></div><button type="button" class="lnk" id="emRe">다른 주소로 / 다시 보내기</button>';
+        b.innerHTML = '<div class="lg-mail"><p><b>' + esc(mail) + '</b> 로 보냈어요. 메일의 링크를 이 브라우저에서 누르거나, 링크를 복사해서 붙여 넣어 주세요. 스팸함도 봐 주세요.</p>' +
+            '<input class="in" id="code" autocapitalize="off" spellcheck="false" placeholder="링크 붙여넣기 또는 숫자 코드">' +
+            '<div class="lg-btns"><button type="button" class="pill" id="emRe">다시 보내기</button><button type="button" class="pill pri" id="codeGo">확인</button></div></div>';
         $('#codeGo').onclick = async function () {
             var raw = $('#code').value.trim(), body = null, lk = /[?&#]token=([^&#\s]+)/.exec(raw);
             if (lk) { var ty = (/[?&#]type=([a-z_]+)/.exec(raw) || [])[1] || 'magiclink'; body = { type: ty === 'signup' ? 'signup' : 'magiclink', token_hash: decodeURIComponent(lk[1]) }; }
@@ -244,16 +265,17 @@
             try { var j = await auth('verify', body); if (!j || !j.access_token) throw E('auth'); setTok(j); mail = ''; boot(); }
             catch (e) { this.disabled = false; toast('링크가 맞지 않거나 시간이 지났어요', 2400); }
         };
-        $('#emRe').onclick = function () { mail = ''; mailBox(); };
+        $('#emRe').onclick = function () { mail = null; mailBox(); };
     }
 
-    // ---- 처음: zzunsta 계정 만들기 (t · cotalk 계정이 있으면 건너뛰어도 됨)
+    // ---- 처음: 프로필 만들기 (같은 서버에 내 계정이 하나도 없을 때)
     function renderSetup(m) {
-        top('<span class="logo">zzunsta</span>', '', hb('out', 'data-logout="1"', '로그아웃'));
-        m.innerHTML = '<div class="setup"><h2>프로필 만들기</h2><p>t · cotalk 에서 만든 계정이 없어서 새로 만들어요. (1인당 내 계정 1개 + 캐릭터 계정 1개)</p>' +
-            '<label class="fld"><span>사용자 이름 (아이디)</span><input id="suH" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="영어 소문자 · 숫자 · 한글 · . _"></label>' +
-            '<label class="fld"><span>이름</span><input id="suN" maxlength="40"></label>' +
-            '<button type="button" class="pri wide" id="suGo">시작하기</button></div>';
+        top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>', '', hb('out', 'data-logout="1"', '로그아웃'));
+        m.innerHTML = '<div class="login"><div class="card lg-card"><div class="lg-head"><span class="gtx">프로필 만들기</span><i class="spin"></i></div>' +
+            '<input class="in" id="suH" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="사용자 이름 (영어 소문자 · 숫자 · 한글 · . _)">' +
+            '<input class="in" id="suN" maxlength="40" placeholder="이름">' +
+            '<div class="lg-btns"><button type="button" class="pill pri" id="suGo">시작하기</button></div></div>' +
+            '<p class="lg-foot">캐릭터 계정은 나중에 설정에서 하나 만들 수 있어요</p></div>';
         $('#suGo').onclick = async function () {
             var h = $('#suH').value.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9._가-힣]{1,30}$/.test(h)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · . _ 만 돼요', 2400);
@@ -266,10 +288,10 @@
 
     // ---- 홈 피드
     function renderHome(m) {
-        top('<span class="logo">zzunsta</span>', '', hb('chat', 'data-go="dm"', '디엠') + (dmUnread() ? '<i class="dot hd"></i>' : ''));
+        top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>', '', '<button type="button" class="hb" data-go="dm" aria-label="디엠">' + ic('send') + (dmUnread() ? '<i class="dot"></i>' : '') + '</button>');
         var ps = ((st.posts) || []).slice().sort(byAtDesc);
         var stories = myAccs().concat(Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see; })).slice(0, 20);
-        m.innerHTML = '<div class="stories">' + stories.map(function (a) { return '<button type="button" class="story" data-prof="' + esc(a.id) + '">' + av(a, 'st-av') + '<span>' + esc(a.handle) + '</span></button>'; }).join('') + '</div>' +
+        m.innerHTML = '<div class="stories">' + stories.map(function (a) { return '<button type="button" class="story" data-prof="' + esc(a.id) + '"><span class="ring">' + av(a, 'st-av') + '</span><span>' + esc(a.handle) + '</span></button>'; }).join('') + '</div>' +
             (ps.length ? ps.map(postHTML).join('') : '<div class="empty"><span class="em-ic">' + ic('cam') + '</span><b>아직 게시물이 없어요</b><small>아래 ＋로 첫 게시물을 올리거나, 검색에서 친구를 찾아 팔로우해 보세요</small></div>');
         bindCommon(); bindPosts(m);
     }
@@ -277,13 +299,14 @@
     function postHTML(p, full) {
         var a = acc[p.account] || {}, cm = p.comments || [], nl = (p.likes || []).length;
         var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>';
-        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + '</p>' : '';
+        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + '</p>' : '', nc = cm.length;
         var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + '</p>'; }).join('');
-        return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<b>' + esc(a.handle || '') + '</b>' + (a.private ? ic('lock', 'tiny') : '') + '</button>' +
+        return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<span>' + esc(a.handle || '') + (a.private ? ic('lock', 'tiny') : '') + '<small>' + when(p.at) + '</small></span></button>' +
             (p.mine ? hb('more', 'data-pmore="' + esc(p.id) + '"', '더보기') : '') + '</header>' + media +
-            '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + hb('chat', 'data-open="' + esc(p.id) + '"', '댓글') + '</div>' +
-            (nl ? '<p class="likes">좋아요 ' + nl + '개</p>' : '') + cap + (cm.length > 2 && !full ? '<button type="button" class="more-c" data-open="' + esc(p.id) + '">댓글 ' + cm.length + '개 모두 보기</button>' : '') + prev +
-            '<p class="when">' + when(p.at) + '</p></article>';
+            '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<span class="n">' + nl + '</span>' : '') +
+            hb('chat', 'data-open="' + esc(p.id) + '"', '댓글') + (nc ? '<span class="n">' + nc + '</span>' : '') + '</div>' +
+            cap + (nc > 2 && !full ? '<button type="button" class="more-c" data-open="' + esc(p.id) + '">댓글 ' + nc + '개 모두 보기</button>' : '') + prev +
+            '<p class="when"></p></article>';
     }
     function postById(id) { return ((st && st.posts) || []).filter(function (p) { return p.id === id; })[0]; }
     function bindPosts(root) {
@@ -303,7 +326,7 @@
         load(true);
     }
     function postMenu(pid) {
-        sheet('게시물', '<div class="menu"><button type="button" class="danger" id="pDel">삭제</button></div>');
+        sheet('게시물', '<div class="page"><div class="grp"><button type="button" class="row danger" id="pDel"><span class="rt"><b>삭제</b></span></button></div></div>');
         $('#pDel').onclick = async function () {
             if (!confirm('이 게시물을 지울까요?')) return;
             closeSheet();
@@ -322,7 +345,7 @@
         var tops = cm.filter(function (c) { return !c.reply_to || !byId[c.reply_to]; });
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
-            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + '</p>' +
+            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + '</p>' +
                 '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
@@ -350,7 +373,7 @@
         var c = cur();
         top('새 게시물', hb('x', 'data-tabgo="home"', '닫기'), '<button type="button" class="tb-pri" id="nGo">공유</button>');
         m.innerHTML = '<div class="new"><button type="button" class="acc-pick" data-accs="1">' + av(c, 'sm') + '<b>' + esc(c ? c.handle : '') + '</b>' + ic('down', 'tiny') + '</button>' +
-            '<button type="button" class="n-img" id="nPick">' + (newImg ? '<img src="data:image/jpeg;base64,' + newImg + '" alt="">' : ic('img') + '<span>사진 고르기 (없으면 글만)</span>') + '</button><input type="file" id="nFile" accept="image/*" hidden>' +
+            '<button type="button" class="n-img" id="nPick">' + (newImg ? '<img src="data:image/jpeg;base64,' + newImg + '" alt="">' : '<span>' + ic('img') + '사진 고르기 (없으면 글만)</span>') + '</button><input type="file" id="nFile" accept="image/*" hidden>' +
             '<textarea id="nTx" rows="5" maxlength="2000" placeholder="문구를 입력하세요…"></textarea></div>';
         bindCommon();
         $('#nPick').onclick = function () { $('#nFile').click(); };
@@ -369,17 +392,18 @@
         if (!a) { top('', hb('back', 'data-back="1"', '뒤로')); m.innerHTML = '<p class="empty">계정을 찾을 수 없어요</p>'; return bindCommon(); }
         var me = !!a.mine, ps = postsOf(id), r = relOf(id);
         var lockd = !me && a.private && !mutual(a);
-        top((me ? '<button type="button" class="acc-pick tt-b" data-accs="1"><b>' + esc(a.handle) + '</b>' + ic('down', 'tiny') + '</button>' : esc(a.handle)) + (a.private ? ic('lock', 'tiny') : ''),
-            stack.length ? hb('back', 'data-back="1"', '뒤로') : '', me ? hb('out', 'data-logout="1"', '로그아웃') : '');
+        top((me ? '<button type="button" class="tt-b" data-accs="1">' + esc(a.handle) + ic('down', 'tiny') + '</button>' : esc(a.handle)) + (a.private ? ic('lock', 'tiny') : ''),
+            stack.length ? hb('back', 'data-back="1"', '뒤로') : '', me ? hb('gear', 'data-go="set"', '설정') : '');
         var btns = me
-            ? (ownZu(a) ? '<button type="button" data-edit="' + esc(id) + '">프로필 편집</button>' : '<button type="button" disabled>프로필은 ' + esc(siteName(a)) + ' 에서 바꿔요</button>')
-            : '<button type="button" class="' + (r ? '' : 'pri') + '" data-follow="' + esc(id) + '">' + (r === 'ok' ? '팔로잉' : r === 'pending' ? '요청됨' : (a.seesme && !a.see ? '맞팔로우 하기' : '팔로우')) + '</button>' +
-              ((a.see || a.seesme) ? '<button type="button" data-dmto="' + esc(id) + '">메시지</button>' : '');
+            ? (ownZu(a) ? '<button type="button" class="pill" data-edit="' + esc(id) + '">프로필 편집</button>' : '<button type="button" class="pill" disabled>프로필은 ' + esc(siteName(a)) + ' 에서 바꿔요</button>') +
+              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button>' : '')
+            : '<button type="button" class="pill' + (r ? '' : ' pri') + '" data-follow="' + esc(id) + '">' + (r === 'ok' ? '팔로잉' : r === 'pending' ? '요청됨' : (a.seesme && !a.see ? '맞팔로우 하기' : '팔로우')) + '</button>' +
+              ((a.see || a.seesme) ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '');
         var links = String(a.links || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 3);
-        m.innerHTML = '<div class="prof"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + ps.length + '</b>게시물</span><button type="button" data-fl="fol"><b>' + followers(id).length + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + following(id).length + '</b>팔로잉</button></div></div>' +
-            '<div class="pr-info"><b>' + esc(a.name || '') + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + esc(a.bio) + '</p>' : '') +
+        m.innerHTML = '<div class="prof"><div class="card pr-card"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + ps.length + '</b>게시물</span><button type="button" data-fl="fol"><b>' + followers(id).length + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + following(id).length + '</b>팔로잉</button></div></div>' +
+            '<div class="pr-info"><b>' + esc(a.name || a.handle) + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + esc(a.bio) + '</p>' : '') +
             links.map(function (l) { var u = l.split(/\s+/).pop(); return '<a href="' + esc(/^https?:/.test(u) ? u : 'https://' + u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https?:\/\//, '')) + '</a>'; }).join('') +
-            '<small class="site">' + esc(siteName(a)) + (isChar(a) ? ' · 캐릭터' : '') + '</small></div><div class="pr-btn">' + btns + '</div>' +
+            (isChar(a) ? '<span class="site">캐릭터</span>' : '') + '</div><div class="pr-btn">' + btns + '</div></div>' +
             (lockd ? '<div class="empty"><span class="em-ic">' + ic('lock') + '</span><b>비공개 계정이에요</b><small>서로 맞팔하면 게시물을 볼 수 있어요</small></div>'
                 : ps.length ? '<div class="grid">' + ps.map(function (p) { return '<button type="button" class="gt' + (p.photo ? '' : ' txt') + '" data-open="' + esc(p.id) + '">' + (p.photo ? '<span class="gi" data-img="' + esc(p.photo) + '"></span>' : '<span>' + esc(String(p.text).slice(0, 60)) + '</span>') + '</button>'; }).join('') + '</div>'
                 : '<div class="empty"><span class="em-ic">' + ic('cam') + '</span><b>게시물 없음</b></div>') + '</div>';
@@ -398,20 +422,20 @@
         var a = acc[view.id] || {}, ing = view.k === 'ing';
         top(esc(a.handle || ''), hb('back', 'data-back="1"', '뒤로'));
         var l = (ing ? following(view.id).map(function (f) { return f.followee; }) : followers(view.id).map(function (f) { return f.follower; }));
-        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉' : '팔로워') + '</p>' + (l.length ? l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') : '<p class="empty">아직 없어요</p>');
+        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉' : '팔로워') + '</p>' + (l.length ? '<div class="lst">' + l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">아직 없어요</p>');
         bindCommon();
     }
     function renderEdit(m) {
         var a = acc[view.id]; if (!ownZu(a)) return goBack();
         top('프로필 편집', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="eGo">완료</button>');
-        var f = function (id, lab, v, ta) { return '<label class="fld"><span>' + lab + '</span>' + (ta ? '<textarea id="' + id + '" rows="3">' + esc(v || '') + '</textarea>' : '<input id="' + id + '" value="' + esc(v || '') + '" autocomplete="off">') + '</label>'; };
-        m.innerHTML = '<div class="edit"><div class="e-av">' + av(a, 'big') + '<button type="button" id="eAv">사진 바꾸기</button><input type="file" id="eAvIn" accept="image/*" hidden></div>' +
-            f('eN', '이름', a.name) + f('eH', '사용자 이름', a.handle) + f('eB', '소개', a.bio, true) + f('eC', '카테고리', a.category) + f('eL', '링크 (한 줄에 하나)', a.links, true) +
-            '<label class="fld tg"><span><b>비공개 계정</b><small>켜면 서로 맞팔인 사람만 이 계정 글을 봐요</small></span><input type="checkbox" class="sw" id="eP"' + (a.private ? ' checked' : '') + '></label></div>';
+        var f = function (id, lab, v, ta) { return '<label class="fld"><span>' + lab + '</span>' + (ta ? '<textarea id="' + id + '" rows="2">' + esc(v || '') + '</textarea>' : '<input id="' + id + '" value="' + esc(v || '') + '" autocomplete="off" autocapitalize="off">') + '</label>'; };
+        m.innerHTML = '<div class="page"><div class="e-av">' + av(a, 'big') + '<button type="button" id="eAv">사진 바꾸기</button><input type="file" id="eAvIn" accept="image/*" hidden></div>' +
+            '<div class="grp">' + f('eN', '이름', a.name) + f('eH', '사용자 이름', a.handle) + f('eB', '소개', a.bio, true) + f('eC', '카테고리', a.category) + f('eL', '링크 (한 줄에 하나)', a.links, true) + '</div>' +
+            '<div class="grp"><label class="row"><span class="rt"><b>비공개 계정</b><small>서로 맞팔인 사람만 게시물을 봐요</small></span><input type="checkbox" class="sw" id="eP"' + (a.private ? ' checked' : '') + '></label></div></div>';
         bindCommon();
         var photo = '';
         $('#eAv').onclick = function () { $('#eAvIn').click(); };
-        $('#eAvIn').onchange = async function () { var fl = this.files[0]; if (!fl) return; try { photo = await shrink(fl, 400); $('.e-av .av').style.backgroundImage = 'url("data:image/jpeg;base64,' + photo + '")'; $('.e-av .av').innerHTML = ''; } catch (e) { toast('사진을 못 읽었어요'); } };
+        $('#eAvIn').onchange = async function () { var fl = this.files[0]; if (!fl) return; try { photo = await shrink(fl, 400); var e = $('.e-av .av'); e.style.backgroundImage = 'url("data:image/jpeg;base64,' + photo + '")'; e.innerHTML = ''; } catch (x) { toast('사진을 못 읽었어요'); } };
         $('#eGo').onclick = async function () {
             var h = $('#eH').value.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9._가-힣]{1,30}$/.test(h)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · . _ 만 돼요', 2400);
@@ -423,26 +447,75 @@
         };
     }
 
-    // ---- 계정 바꾸기 · 캐릭터 계정 만들기
+    // ---- 설정
+    function renderSettings(m) {
+        var c = cur(), l = myAccs(), hasChar = l.some(function (a) { return tagOf(a) === TAG && isChar(a); }), hasMe = l.some(function (a) { return a.ckey === TAG + '-me'; });
+        var zc = l.filter(function (a) { return tagOf(a) === TAG && isChar(a); })[0];
+        top('설정', hb('back', 'data-back="1"', '뒤로'));
+        var row = function (attr, icn, t, sub, cls) { return '<button type="button" class="row ' + (cls || '') + '" ' + attr + '><span class="ri">' + ic(icn) + '</span><span class="rt"><b>' + t + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('chev') + '</span></button>'; };
+        m.innerHTML = '<div class="page"><p class="grp-h">지금 쓰는 계정</p><div class="grp">' +
+            '<button type="button" class="row" data-accs="1">' + av(c, 'md') + '<span class="rt"><b>' + esc(c ? c.handle : '') + '</b><small>' + esc(c ? (c.name || '') + (isChar(c) ? ' · 캐릭터' : '') : '') + '</small></span><span class="chev">' + ic('swap') + '</span></button></div>' +
+            '<p class="grp-h">내 계정</p><div class="grp">' +
+            (ownZu(c) ? row('data-edit2="1"', 'user', '프로필 편집', '이름 · 아이디 · 사진 · 비공개') : '') +
+            (zc ? row('data-go="char"', 'spark', '캐릭터 설정', esc('@' + zc.handle) + ' · 성격 · 자동 활동') : '') +
+            (!hasMe ? row('data-mk="me"', 'plus', '내 계정 만들기', '1인당 1개') : '') +
+            (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
+            row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') + '</div>' +
+            '<p class="grp-h">앱</p><div class="grp">' + row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') + '</div>' +
+            '<div class="grp">' + row('data-logout="1"', 'out', '로그아웃', '', 'danger') + '</div></div>';
+        bindCommon();
+        var e2 = $('[data-edit2]', m); if (e2) e2.onclick = function () { go({ p: 'edit', id: c.id }); };
+        $$('[data-mk]', m).forEach(function (b) { b.onclick = function () { mkAcc(b.dataset.mk); }; });
+        $('[data-info]', m).onclick = function () { toast('Safari: 공유 버튼 → 홈 화면에 추가 / Chrome: 메뉴 → 앱 설치', 3200); };
+    }
+
+    // ---- 캐릭터 설정 (내 서버 AI 키로 움직임 · 하루 한도는 서버가 정함)
+    var charCfg = null;
+    function renderChar(m) {
+        var a = myAccs().filter(function (x) { return tagOf(x) === TAG && isChar(x); })[0];
+        top('캐릭터 설정', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="chGo">저장</button>');
+        if (!a) { m.innerHTML = '<p class="empty">캐릭터 계정이 아직 없어요</p>'; return bindCommon(); }
+        if (!charCfg || charCfg.account !== a.id) {
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zu_char_get', {}).then(function (r) { charCfg = Object.assign({ account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false }, r || {}, { account: a.id }); if (view.p === 'char') render(); })
+                .catch(function () { charCfg = { account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false, err: 1 }; if (view.p === 'char') render(); });
+            return;
+        }
+        var u = charCfg.usage || {}, lim = charCfg.limits || {};
+        var sw = function (id, t, sub, on) { return '<label class="row"><span class="rt"><b>' + t + '</b><small>' + sub + '</small></span><input type="checkbox" class="sw" id="' + id + '"' + (on ? ' checked' : '') + '></label>'; };
+        var us = function (k, t) { return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b></span><small>' + (u[k] || 0) + ' / ' + lim[k] + '</small></div>' : ''; };
+        m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
+            (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
+            '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
+            '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루에 가끔, 밤엔 안 올림', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) + '</div>' +
+            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + us('reply', '답장') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
+        bindCommon();
+        $('#chGo').onclick = async function () {
+            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked };
+            this.disabled = true;
+            try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); toast('저장했어요'); goBack(); }
+            catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
+        };
+    }
+
+    // ---- 계정 바꾸기 · 계정 만들기
     function accSheet() {
-        var l = myAccs(), c = cur(), hasChar = l.some(function (a) { return tagOf(a) === TAG && isChar(a); }), hasMe = l.some(function (a) { return a.ckey === TAG + '-me'; });
+        var l = myAccs(), c = cur();
         var groups = {}; l.forEach(function (a) { var s = siteName(a); (groups[s] = groups[s] || []).push(a); });
-        sheet('계정', Object.keys(groups).map(function (g) {
-            return '<p class="sec">' + esc(g) + '</p>' + groups[g].map(function (a) { return '<button type="button" class="li" data-use="' + esc(a.id) + '">' + av(a, 'md') + '<span><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + (isChar(a) ? ' · 캐릭터' : '') + '</small></span>' + (c && c.id === a.id ? '<i class="chk"></i>' : '') + '</button>'; }).join('');
-        }).join('') + (!hasMe ? '<button type="button" class="li add" data-mk="me">' + ic('plus') + '<span><b>zzunsta 내 계정 만들기</b><small>1인당 1개</small></span></button>' : '') +
-            (!hasChar ? '<button type="button" class="li add" data-mk="ai">' + ic('spark') + '<span><b>캐릭터 계정 만들기</b><small>1인당 1개</small></span></button>' : ''));
+        sheet('계정', '<div class="page">' + Object.keys(groups).map(function (g) {
+            return '<p class="grp-h">' + esc(g) + '</p><div class="grp">' + groups[g].map(function (a) { return '<button type="button" class="row" data-use="' + esc(a.id) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + (isChar(a) ? ' · 캐릭터' : '') + '</small></span>' + (c && c.id === a.id ? '<i class="chk"></i>' : '') + '</button>'; }).join('') + '</div>';
+        }).join('') + '</div>');
         $$('[data-use]').forEach(function (b) { b.onclick = function () { LS('zu_cur', b.dataset.use); closeSheet(); if (view.p === 'prof' && acc[view.id] && acc[view.id].mine) view.id = b.dataset.use; render(); }; });
-        $$('[data-mk]').forEach(function (b) { b.onclick = function () { mkAcc(b.dataset.mk); }; });
     }
     function mkAcc(k) {
-        sheet(k === 'ai' ? '캐릭터 계정 만들기' : '내 계정 만들기', '<div class="edit">' + '<label class="fld"><span>사용자 이름 (아이디)</span><input id="mkH" autocapitalize="off" spellcheck="false" maxlength="30"></label>' +
-            '<label class="fld"><span>이름</span><input id="mkN" maxlength="40"></label>' + (k === 'ai' ? '<label class="fld"><span>소개</span><textarea id="mkB" rows="3" maxlength="300"></textarea></label>' : '') +
-            '<button type="button" class="pri wide" id="mkGo">만들기</button></div>');
+        sheet(k === 'ai' ? '캐릭터 계정 만들기' : '내 계정 만들기', '<div class="page"><div class="grp"><label class="fld"><span>사용자 이름 (아이디)</span><input id="mkH" autocapitalize="off" spellcheck="false" maxlength="30"></label>' +
+            '<label class="fld"><span>이름</span><input id="mkN" maxlength="40"></label>' + (k === 'ai' ? '<label class="fld"><span>소개</span><textarea id="mkB" rows="2" maxlength="300"></textarea></label>' : '') + '</div>' +
+            '<button type="button" class="pill pri wide" id="mkGo">만들기</button></div>');
         $('#mkGo').onclick = async function () {
             var h = $('#mkH').value.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9._가-힣]{1,30}$/.test(h)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · . _ 만 돼요', 2400);
             this.disabled = true;
-            try { var r = await act([{ t: 'acc', ckey: TAG + '-' + k, handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) LS('zu_cur', r[0]); await load(true); toast('만들었어요'); }
+            try { var r = await act([{ t: 'acc', ckey: TAG + '-' + k, handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) LS('zu_cur', r[0]); await load(true); toast(k === 'ai' ? '만들었어요. 캐릭터 설정에서 성격을 적어 주세요' : '만들었어요', 2600); }
             catch (e) { this.disabled = false; toast(e.code === 'taken' ? '@' + h + ' 는 이미 다른 사람이 쓰고 있어요' : '못 만들었어요', 2400); }
         };
     }
@@ -451,10 +524,10 @@
     var sq = '', sres = [], sT = 0;
     function renderSearch(m) {
         top('검색');
-        m.innerHTML = '<div class="sbar">' + ic('search') + '<input id="sIn" placeholder="아이디나 이름으로 검색" autocapitalize="off" spellcheck="false" value="' + esc(sq) + '"></div><div id="sRes"></div>';
+        m.innerHTML = '<div class="sbar">' + ic('search') + '<input id="sIn" placeholder="검색" autocapitalize="off" spellcheck="false" value="' + esc(sq) + '"></div><div id="sRes"></div>';
         bindCommon();
         var draw = function () {
-            $('#sRes').innerHTML = !sq ? '<p class="empty">친구 아이디로 찾아서 팔로우해 보세요</p>' : sres.length ? sres.map(function (a) { return '<button type="button" class="li" data-sprof="' + esc(a.id) + '">' + av(a, 'md') + '<span><b>' + esc(a.handle) + (a.private ? ' ' + ic('lock', 'tiny') : '') + '</b><small>' + esc(a.name || '') + (a.mine ? ' · 내 계정' : '') + '</small></span></button>'; }).join('') : '<p class="empty">@' + esc(sq) + ' 를 못 찾았어요</p>';
+            $('#sRes').innerHTML = !sq ? '<div class="empty"><span class="em-ic">' + ic('search') + '</span><b>친구 찾기</b><small>아이디나 이름으로 찾아서 팔로우해 보세요</small></div>' : sres.length ? '<div class="lst">' + sres.map(function (a) { return '<button type="button" class="li" data-sprof="' + esc(a.id) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + (a.private ? ic('lock', 'tiny') : '') + '</b><small>' + esc(a.name || '') + (a.mine ? ' · 내 계정' : '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">@' + esc(sq) + ' 를 못 찾았어요</p>';
             paintImgs($('#sRes'));
             $$('[data-sprof]').forEach(function (b) { b.onclick = function () { var a = sres.filter(function (x) { return x.id === b.dataset.sprof; })[0]; if (a && !acc[a.id]) { extra[a.id] = a; acc[a.id] = a; } go({ p: 'prof', id: b.dataset.sprof }); }; });
         };
@@ -481,12 +554,12 @@
         top('활동');
         var ev = events(), seen = LS('zu_seen') || '';
         if (ev[0]) LS('zu_seen', ev[0].at);
-        m.innerHTML = ev.length ? ev.map(function (e) {
+        m.innerHTML = ev.length ? '<div class="lst">' + ev.map(function (e) {
             var a = acc[e.who] || {};
             var txt = e.t === 'req' ? '님이 @' + esc(handle(e.to)) + ' 에 팔로우를 요청했어요' : e.t === 'fol' ? '님이 @' + esc(handle(e.to)) + ' 를 팔로우해요' : '님이 댓글을 남겼어요: ' + esc(String(e.text).slice(0, 60));
             return '<div class="ev' + (e.at > seen ? ' new' : '') + '"><button type="button" class="ev-av" data-prof="' + esc(e.who) + '">' + av(a, 'md') + '</button><p' + (e.pid ? ' data-open="' + esc(e.pid) + '"' : '') + '><b data-prof="' + esc(e.who) + '">' + esc(a.handle || '') + '</b>' + txt + ' <span class="w">' + when(e.at) + '</span></p>' +
-                (e.t === 'req' ? '<div class="ev-b"><button type="button" class="pri" data-ok="' + esc(e.who) + '">확인</button><button type="button" data-no="' + esc(e.who) + '">삭제</button></div>' : '') + '</div>';
-        }).join('') : '<div class="empty"><span class="em-ic">' + ic('heart') + '</span><b>아직 활동이 없어요</b></div>';
+                (e.t === 'req' ? '<div class="ev-b"><button type="button" class="pill sm pri" data-ok="' + esc(e.who) + '">확인</button><button type="button" class="pill sm" data-no="' + esc(e.who) + '">삭제</button></div>' : '') + '</div>';
+        }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('heart') + '</span><b>아직 활동이 없어요</b></div>';
         bindCommon(); bindPosts(m);
         $$('[data-ok]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; try { await act([{ t: 'accept', from: b.dataset.ok }]); toast('수락했어요. 서로 팔로우해요'); } catch (e) { toast('못 했어요'); } load(true); }; });
         $$('[data-no]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; try { await act([{ t: 'decline', from: b.dataset.no }]); } catch (e) { toast('못 했어요'); } load(true); }; });
@@ -510,25 +583,25 @@
         var c = cur();
         top('<button type="button" class="acc-pick tt-b" data-accs="1"><b>' + esc(c ? c.handle : '') + '</b>' + ic('down', 'tiny') + '</button>', hb('back', 'data-back="1"', '뒤로'), hb('plus', 'id="dmNew"', '새 메시지'));
         var l = threads();
-        m.innerHTML = '<p class="sec">메시지</p>' + (l.length ? l.map(function (t) {
+        m.innerHTML = '<p class="sec">메시지</p>' + (l.length ? '<div class="lst">' + l.map(function (t) {
             var a = acc[t.to] || {}, my = acc[t.me] || {};
-            return '<button type="button" class="li dm' + (t.unread ? ' new' : '') + '" data-th="' + esc(t.me + ':' + t.to) + '">' + av(a, 'md') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>' + (mineIds[t.last.from_acc] ? '나: ' : '') + esc(String(t.last.text || (t.last.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(t.last.created_at) + (myAccs().length > 1 ? ' · @' + esc(my.handle || '') : '') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
-        }).join('') : '<p class="empty">아직 메시지가 없어요. 오른쪽 위 ＋로 시작해요</p>');
+            return '<button type="button" class="li dm' + (t.unread ? ' new' : '') + '" data-th="' + esc(t.me + ':' + t.to) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.name || a.handle || '') + '</b><small>' + (mineIds[t.last.from_acc] ? '나: ' : '') + esc(String(t.last.text || (t.last.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(t.last.created_at) + (myAccs().length > 1 ? ' · @' + esc(my.handle || '') : '') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
+        }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('send') + '</span><b>아직 메시지가 없어요</b><small>오른쪽 위 ＋로 시작해요</small></div>');
         bindCommon();
         $$('[data-th]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.th.split(':'); go({ p: 'dmt', me: x[0], to: x[1] }); }; });
         $('#dmNew').onclick = dmPick;
     }
     function dmPick() {
         var can = Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see || p.seesme; }).sort(function (a, b) { return a.handle < b.handle ? -1 : 1; });
-        sheet('새 메시지', '<div class="sbar">' + ic('search') + '<input id="dpQ" placeholder="검색" autocapitalize="off"></div><div id="dpL"></div>');
+        sheet('새 메시지', '<div class="sbar">' + ic('search') + '<input id="dpQ" placeholder="검색" autocapitalize="off"></div><div id="dpL" class="lst"></div>');
         var found = [], T = 0;
         var draw = function () {
             var q = ($('#dpQ').value || '').trim().toLowerCase().replace(/^@/, '');
             var l = can.filter(function (p) { return !q || String(p.handle).indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; });
             var ids = {}; l.forEach(function (p) { ids[p.id] = 1; });
             var more = found.filter(function (p) { return !p.mine && !ids[p.id]; });
-            $('#dpL').innerHTML = l.map(function (p) { return '<button type="button" class="li" data-dp="' + esc(p.id) + '">' + av(p, 'md') + '<span><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (isChar(p) ? ' · 캐릭터' : '') + '</small></span></button>'; }).join('') +
-                more.map(function (p) { return '<button type="button" class="li" data-dpf="' + esc(p.id) + '">' + av(p, 'md') + '<span><b>' + esc(p.handle) + '</b><small>' + (p.see ? esc(p.name || '') : '팔로우가 수락되면 메시지를 보낼 수 있어요') + '</small></span></button>'; }).join('') ||
+            $('#dpL').innerHTML = l.map(function (p) { return '<button type="button" class="li" data-dp="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (isChar(p) ? ' · 캐릭터' : '') + '</small></span></button>'; }).join('') +
+                more.map(function (p) { return '<button type="button" class="li" data-dpf="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + (p.see ? esc(p.name || '') : '팔로우가 수락되면 메시지를 보낼 수 있어요') + '</small></span></button>'; }).join('') ||
                 '<p class="empty">' + (q ? '못 찾았어요' : '서로 팔로우하는 사이에서 메시지를 보낼 수 있어요') + '</p>';
             paintImgs($('#dpL'));
             $$('[data-dp]').forEach(function (b) { b.onclick = function () { closeSheet(); openThread(b.dataset.dp); }; });
