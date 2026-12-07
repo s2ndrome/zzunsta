@@ -125,7 +125,19 @@
         return t;
     }
     function ownZu(a) { return a && a.mine && tagOf(a) === TAG; }
-    function fol() { return (st && st.follows) || []; }
+    // 팔로우 관계: t · cotalk 과 같게 셈 — 서버 팔로우 + 같은 사람 · 같은 사이트 계정끼리(나 ↔ 내 캐릭터) + 캐릭터는 팔로우해 준 사람을 바로 맞팔
+    var folC = null, folSt = null;
+    function fol() {
+        if (!st) return [];
+        if (folSt === st && folC) return folC;
+        var out = [], seen = {}, add = function (a, b, s) { var k = a + '>' + b; if (a === b || seen[k]) return; seen[k] = 1; out.push({ follower: a, followee: b, status: s }); };
+        (st.follows || []).forEach(function (f) { add(f.follower, f.followee, f.status); });
+        var grp = {};
+        Object.keys(acc).forEach(function (id) { var a = acc[id], g = (a.mine ? 'me' : a.fid) + '|' + tagOf(a); if (a.mine || a.fid) (grp[g] = grp[g] || []).push(id); });
+        Object.keys(grp).forEach(function (g) { var l = grp[g]; l.forEach(function (x) { l.forEach(function (y) { add(x, y, 'ok'); }); }); });
+        (st.follows || []).forEach(function (f) { var b = acc[f.followee]; if (f.status === 'ok' && b && isChar(b)) add(f.followee, f.follower, 'ok'); });
+        folSt = st; folC = out; return out;
+    }
     function followers(id) { return fol().filter(function (f) { return f.followee === id && f.status === 'ok'; }); }
     function following(id) { return fol().filter(function (f) { return f.follower === id && f.status === 'ok'; }); }
     function relOf(id) {        // 지금 계정 → 그 계정
