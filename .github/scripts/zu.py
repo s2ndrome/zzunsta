@@ -1,0 +1,318 @@
+"""zzunsta 캐릭터 일꾼 (GitHub Actions 에서 20분마다)
+
+캐릭터 계정(zu-ai)마다:
+  - 새로 온 디엠에 답장 (하루 한도 reply)
+  - 내 게시물에 달린 새 댓글에 답글 · 친구 새 게시물에 마음 · 가끔 댓글 (하루 한도 comment)
+  - 가끔 새 게시물 (하루 한도 post), 주인이 켜 두면 사진도 (하루 한도 img)
+  - 캐릭터 언어가 한국어가 아니면 그 언어로 쓰고, 한국어 번역(tr)을 같이 올림
+  - 주인이 공용 세계관을 골랐으면 그 세계관 안에서
+
+비밀(Secret): SUPABASE_SERVICE_KEY, GEMINI_API_KEY (GEMINI_API_KEY_2 … 도 있으면 차례로)
+로그에는 오류 종류 · 개수만 찍음. 대화 내용 · 열쇠는 절대 안 찍음.
+"""
+import base64
+import datetime as dt
+import io
+import json
+import os
+import random
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+
+SB_URL = os.environ.get('SB_URL') or 'https://deduzyzoumbinwynwejz.supabase.co'
+SB_KEY = (os.environ.get('SB_SERVICE') or '').strip()
+MOCK = os.environ.get('ZU_MOCK')                       # 테스트용: AI 대신 정해진 답
+MODELS = [m.strip() for m in (os.environ.get('ZU_MODELS') or 'gemini-4-neon,gemini-3.8-flash').split(',') if m.strip()]
+IMG_MODELS = [m.strip() for m in (os.environ.get('ZU_IMG_MODELS') or 'gemini-3.1-flash-lite-image').split(',') if m.strip()]
+LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
+         'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)', 'it': '이탈리아어(Italiano)'}
+MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 2
+DEADLINE = time.time() + 12 * 60
+ERR = {}
+
+
+def err(kind):
+    ERR[kind] = ERR.get(kind, 0) + 1
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def ts(v):
+    try:
+        return dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+    except Exception:
+        return now()
+
+
+def keys():
+    out = []
+    for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
+        v = (os.environ.get(k) or '').strip()
+        if v:
+            out.append(v)
+    return out
+
+
+# ---------------------------------------------------------------- 서버
+def rpc(fn, body=None):
+    head = {'apikey': SB_KEY, 'Content-Type': 'application/json'}
+    if SB_KEY.startswith('eyJ'):
+        head['Authorization'] = 'Bearer ' + SB_KEY
+    req = urllib.request.Request(f'{SB_URL}/rest/v1/rpc/{fn}', data=json.dumps(body or {}).encode(), method='POST', headers=head)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or 'null')
+
+
+# ---------------------------------------------------------------- AI
+def gemini(system, prompt):
+    """글 모델 → 응답 글자 (실패하면 '')"""
+    if MOCK:
+        return mock_text(prompt)
+    body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+            'generationConfig': {'temperature': 0.9, 'maxOutputTokens': 4096, 'responseMimeType': 'application/json'}}
+    for model in MODELS:
+        for k in keys():
+            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                         data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    data = json.loads(r.read())
+                parts = ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []
+                t = ''.join(p.get('text', '') for p in parts if not p.get('thought'))
+                if t.strip():
+                    return t
+                err('빈 답')
+                break
+            except urllib.error.HTTPError as e:
+                err(f'HTTP {e.code}')
+                if e.code in (400, 404):
+                    break                     # 이 모델은 안 됨 → 다음 모델
+            except Exception as e:
+                err(type(e).__name__)
+    return ''
+
+
+def gemini_img(desc):
+    """사진 한 장 → JPEG base64 (실패하면 '')"""
+    if MOCK:
+        return os.environ.get('ZU_MOCK_IMG', '')
+    body = {'contents': [{'role': 'user', 'parts': [{'text': 'A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc}]}],
+            'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
+    for model in IMG_MODELS:
+        for k in keys():
+            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                         data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+            try:
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = json.loads(r.read())
+                for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
+                    d = p.get('inlineData') or p.get('inline_data')
+                    if d and d.get('data'):
+                        return jpeg(base64.b64decode(d['data']))
+                err('그림 없음')
+                break
+            except urllib.error.HTTPError as e:
+                err(f'그림 HTTP {e.code}')
+                if e.code in (400, 404):
+                    break
+            except Exception as e:
+                err('그림 ' + type(e).__name__)
+    return ''
+
+
+def jpeg(raw):
+    """서버 사진 한도(약 1MB)에 맞게 JPEG 로"""
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(raw)).convert('RGB')
+        im.thumbnail((1080, 1080))
+        for q in (85, 75, 62, 50):
+            b = io.BytesIO()
+            im.save(b, 'JPEG', quality=q, optimize=True)
+            if b.tell() <= 1000000:
+                return base64.b64encode(b.getvalue()).decode()
+    except Exception as e:
+        err('사진 줄이기 ' + type(e).__name__)
+    return base64.b64encode(raw).decode() if len(raw) <= 1000000 else ''
+
+
+def parse(t):
+    m = re.search(r'\{[\s\S]*\}', t or '')
+    try:
+        d = json.loads(m.group(0)) if m else None
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def mock_text(prompt):
+    """테스트용 답 (실제 AI 안 부름)"""
+    if '"msgs"' in prompt:
+        return json.dumps({'msgs': [{'text': 'mock reply', 'tr': '모의 답장'}]})
+    if '"photo"' in prompt:
+        return json.dumps({'text': 'mock post', 'tr': '모의 게시물', 'photo': 'a cup of coffee on a desk'})
+    return json.dumps({'text': 'mock comment', 'tr': '모의 댓글'})
+
+
+# ---------------------------------------------------------------- 프롬프트
+def system_for(c, world):
+    lang = c.get('lang') or 'ko'
+    rule = ''
+    if lang != 'ko' and lang in LANGS:
+        rule = (f"\n# 언어 (가장 중요)\n- 모든 글은 {LANGS[lang]}로만 써. 상대가 한국어로 말해도 {LANGS[lang]}로.\n"
+                f"- 각 글마다 자연스러운 한국어 구어체 번역을 tr 에 따로 적어. text 안에는 한국어를 섞지 마.")
+    else:
+        rule = '\n# 언어\n- 한국어로 써. tr 은 빈칸("")으로.'
+    w = f"\n# 세계관 (이 세계 안에서 사는 사람처럼)\n{world[:6000]}" if world else ''
+    return (f"너는 인스타그램 같은 SNS 'zzunsta' 를 쓰는 캐릭터 '{c.get('name') or c.get('handle')}' (@{c.get('handle')}) 야.\n"
+            f"# 캐릭터\n{(c.get('persona') or '').strip()[:4000] or '평범하고 다정한 사람'}\n"
+            f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{w}{rule}\n"
+            "# 규칙\n- 진짜 사람처럼 짧고 자연스럽게. AI 라고 하지 마.\n- 이모지는 쓰지 마.\n- 지시한 JSON 하나만 출력해.")
+
+
+def who(st, acc_id):
+    for a in (st.get('accounts') or []) + (st.get('people') or []):
+        if a.get('id') == acc_id:
+            return a
+    return {}
+
+
+def label(a):
+    return f"{a.get('name') or a.get('handle') or '누군가'}(@{a.get('handle') or '?'})"
+
+
+# ---------------------------------------------------------------- 캐릭터 하나
+def run_char(c, worlds):
+    o, me = c['owner'], c['account']
+    seen = ts(c.get('seen'))
+    st = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
+    world = (worlds.get(str(c.get('world_id'))) or {}).get('text', '') if c.get('world_id') else ''
+    sysp = system_for(c, world)
+    acts, newest, posted = [], seen, False
+    lid = lambda k: f'zu{k}{int(time.time() * 1000)}{random.randint(100, 999)}'
+
+    # 1) 디엠 답장
+    dms = sorted(st.get('dms') or [], key=lambda d: d.get('created_at') or '')
+    new_in = [d for d in dms if d.get('to_acc') == me and d.get('from_acc') != me and ts(d.get('created_at')) > seen]
+    for d in new_in:
+        newest = max(newest, ts(d.get('created_at')))
+    if c.get('auto_reply', True):
+        for other in list(dict.fromkeys(d['from_acc'] for d in new_in))[:MAX_THREADS]:
+            if time.time() > DEADLINE or not rpc('zu_use', {'o': o, 'k': 'reply'}):
+                break
+            th = [d for d in dms if {d.get('from_acc'), d.get('to_acc')} == {me, other}][-16:]
+            them = who(st, other)
+            hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
+            p = (f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
+                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 답장해. 말풍선 1~3개.\n'
+                 '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
+            r = parse(gemini(sysp, p))
+            for m in (r or {}).get('msgs') or []:
+                t = str(m.get('text') or '').strip()[:2000]
+                if t:
+                    acts.append({'t': 'dm', 'ckey': 'zu-ai', 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
+            if not r:
+                err('디엠 답 못 읽음')
+
+    # 2) 내 게시물의 새 댓글에 답글
+    posts = st.get('posts') or []
+    mine = [p for p in posts if p.get('account') == me]
+    replied = {cm.get('reply_to') for p in mine for cm in p.get('comments') or [] if cm.get('account') == me}
+    todo = []
+    for p in mine:
+        for cm in p.get('comments') or []:
+            if cm.get('account') != me and ts(cm.get('at')) > seen:
+                newest = max(newest, ts(cm.get('at')))
+                if cm.get('id') not in replied:
+                    todo.append((p, cm))
+    if c.get('auto_reply', True):
+        for p, cm in todo[:MAX_CMTS]:
+            if time.time() > DEADLINE or not rpc('zu_use', {'o': o, 'k': 'comment'}):
+                break
+            a = who(st, cm.get('account'))
+            q = (f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
+                 '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
+            r = parse(gemini(sysp, q))
+            t = str((r or {}).get('text') or '').strip()[:1000]
+            if t:
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
+
+    # 3) 친구 새 게시물: 마음 + 가끔 댓글
+    fresh = [p for p in posts if p.get('account') != me and ts(p.get('at')) > seen]
+    nc = 0
+    for p in fresh[:10]:
+        newest = max(newest, ts(p.get('at')))
+        if not any(l.get('account') == me for l in p.get('likes') or []):
+            acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
+        if c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
+            nc += 1
+            a = who(st, p.get('account'))
+            q = (f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
+                 '# 할 일\n이 게시물에 짧은 댓글 하나.\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
+            r = parse(gemini(sysp, q))
+            t = str((r or {}).get('text') or '').strip()[:1000]
+            if t:
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
+
+    # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑)
+    if c.get('auto_post', True) and time.time() < DEADLINE:
+        last = ts(c['last_post']) if c.get('last_post') else None
+        hours = 99 if last is None else (now() - last).total_seconds() / 3600
+        if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) and rpc('zu_use', {'o': o, 'k': 'post'}):
+            recent = '\n'.join('- ' + (p.get('text') or '')[:120] for p in sorted(mine, key=lambda p: p.get('at') or '')[-5:])
+            q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
+                 '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게.\n'
+                 '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
+            r = parse(gemini(sysp, q))
+            t = str((r or {}).get('text') or '').strip()[:2200]
+            if t:
+                post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
+                desc = str(r.get('photo') or '').strip()[:300]
+                if desc and c.get('auto_img') and rpc('zu_use', {'o': o, 'k': 'img'}):
+                    img = gemini_img(desc)
+                    if img:
+                        post['image'], post['photo_desc'] = img, desc
+                acts.append(post)
+                posted = True
+
+    if acts:
+        res = rpc('zu_work_act', {'o': o, 'acts': acts}) or []
+        bad = [x for x in res if isinstance(x, dict) and x.get('error')]
+        for x in bad:
+            err('서버 ' + str(x['error'])[:40])
+    rpc('zu_work_done', {'acc': me, 'seen': newest.isoformat(), 'posted': posted})
+    return len(acts)
+
+
+def main():
+    if not SB_KEY:
+        print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
+        return
+    if not keys() and not MOCK:
+        print('GEMINI_API_KEY 가 없어서 건너뜀')
+        return
+    chars = rpc('zu_work_list') or []
+    worlds = rpc('zu_work_worlds') or {}
+    random.shuffle(chars)
+    done = n = 0
+    for c in chars:
+        if time.time() > DEADLINE:
+            err('시간 초과로 남김')
+            break
+        if not (c.get('auto_reply', True) or c.get('auto_post', True)):
+            continue
+        try:
+            n += run_char(c, worlds)
+            done += 1
+        except Exception as e:
+            err('캐릭터 ' + type(e).__name__)
+    print(f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
+
+
+if __name__ == '__main__':
+    main()

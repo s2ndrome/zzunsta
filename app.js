@@ -352,9 +352,9 @@
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
     function postHTML(p, full) {
         var a = acc[p.account] || {}, cm = p.comments || [], nl = (p.likes || []).length;
-        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>';
-        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + '</p>' : '', nc = cm.length;
-        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + '</p>'; }).join('');
+        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>' + (p.tr && trOn() ? '<p class="cap tr-cap">' + esc(p.tr) + '</p>' : '');
+        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + trH(p) + '</p>' : '', nc = cm.length;
+        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trH(c) + '</p>'; }).join('');
         return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<span>' + esc(a.handle || '') + (a.private ? ic('lock', 'tiny') : '') + '<small>' + when(p.at) + '</small></span></button>' +
             (p.mine ? hb('more', 'data-pmore="' + esc(p.id) + '"', '더보기') : '') + '</header>' + media +
             '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<span class="n">' + nl + '</span>' : '') +
@@ -399,7 +399,7 @@
         var tops = cm.filter(function (c) { return !c.reply_to || !byId[c.reply_to]; });
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
-            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + '</p>' +
+            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trH(c) + '</p>' +
                 '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
@@ -509,6 +509,8 @@
 
     // ---- 설정
     // 화면 모드: 자동(폰 설정) · 라이트 · 다크
+    function trOn() { try { return localStorage.getItem('zu_tr') !== 'off'; } catch (e) { return true; } }
+    function trH(x) { return x && x.tr && trOn() ? '<span class="tr">' + esc(x.tr) + '</span>' : ''; }
     function theme() { var t = null; try { t = localStorage.getItem('zu_theme'); } catch (e) {} return t === 'light' || t === 'dark' ? t : 'auto'; }
     function applyTheme() {
         var t = theme(), dk = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -534,6 +536,7 @@
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
             '<p class="grp-h">앱</p><div class="grp"><div class="row"><span class="ri">' + ic('sun') + '</span><span class="rt"><b>화면 모드</b></span><span class="seg" id="thm">' +
                 [['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(function (x) { return '<button type="button" data-thm="' + x[0] + '"' + (theme() === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</span></div>' +
+            '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>번역 보기</b><small>외국어 글 · 댓글 · 디엠 밑에 한국어 번역</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
             row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') +
             row('data-report="1"', 'flag', '오류 · 버그 제보', '안 되는 것 · 이상한 것을 알려 주세요') + '</div>' +
             (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'
@@ -541,6 +544,7 @@
             '<div class="grp">' + row('data-logout="1"', 'out', '로그아웃', '', 'danger') + '</div></div>';
         bindCommon();
         var e2 = $('[data-edit2]', m); if (e2) e2.onclick = function () { go({ p: 'edit', id: c.id }); };
+        $('#trSw', m).onchange = function () { try { localStorage.setItem('zu_tr', this.checked ? 'on' : 'off'); } catch (e) {} };
         $$('[data-thm]', m).forEach(function (b) { b.onclick = function () { setTheme(b.dataset.thm); render(); }; });
         if (!admAsk) {          // 관리자 = 로그인 단위 (프로필 상관없음). 열 때마다 다시 확인, 실패하면 전에 받은 걸 그대로
             admAsk = rpc('zu_admin', {}).then(function (r) {
@@ -634,6 +638,7 @@
 
     // ---- 캐릭터 설정 (내 서버 AI 키로 움직임 · 하루 한도는 서버가 정함)
     var charCfg = null;
+    var LANGS = [['ko', '한국어'], ['en', 'English (영어)'], ['ja', '日本語 (일본어)'], ['zh', '中文 (중국어)'], ['es', 'Español (스페인어)'], ['fr', 'Français (프랑스어)'], ['de', 'Deutsch (독일어)'], ['it', 'Italiano (이탈리아어)']];
     function renderChar(m) {
         var a = myAccs().filter(function (x) { return tagOf(x) === TAG && isChar(x); })[0];
         top('캐릭터 설정', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="chGo">저장</button>');
@@ -652,12 +657,14 @@
             '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) +
 '</div>' +
+            '<p class="grp-h">언어</p><div class="grp"><label class="row"><span class="rt"><b>캐릭터가 쓰는 말</b><small>한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요</small></span>' +
+                '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((charCfg.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
             ((charCfg.worlds || []).length ? '<p class="grp-h">공용 세계관</p><div class="grp"><label class="row"><span class="rt"><b>세계관</b><small>고르면 그 세계관 안에서 움직여요</small></span>' +
                 '<select class="sel" id="chW"><option value="">안 씀</option>' + charCfg.worlds.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === String(charCfg.world_id) ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
-            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + us('reply', '답장') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
+            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + us('reply', '답장') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         $('#chGo').onclick = async function () {
-            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null) };
+            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value };
             this.disabled = true;
             try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
@@ -785,7 +792,7 @@
         top('<button type="button" class="dm-who" data-prof="' + esc(view.to) + '">' + av(a, 'sm') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'));
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
             var mine = mineIds[d.from_acc];
-            return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + '</p>' : '') + '</div></div>';
+            return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
             '<div class="dbar"><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();

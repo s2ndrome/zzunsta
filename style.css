@@ -254,3 +254,6 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .lockd .lk-ic .ic-s { width: 24px; height: 24px; }
 .lockd b { display: block; font-size: 15px; font-weight: 600; }
 .lockd small { display: block; color: var(--sub); font-size: 14px; margin-top: 2px; }
+.bub .tr, .cap .tr, .cprev .tr, .cb .tr { display: block; margin-top: 3px; font-size: .88em; color: var(--sub); font-weight: 400; white-space: pre-wrap; }
+.msg.me .bub .tr { color: rgba(255,255,255,.8); }
+.tr-cap { color: var(--sub); }
