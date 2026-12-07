@@ -188,7 +188,7 @@
         var out = [], seen = {}, add = function (a, b, s) { var k = a + '>' + b; if (a === b || seen[k]) return; seen[k] = 1; out.push({ follower: a, followee: b, status: s }); };
         (st.follows || []).forEach(function (f) { add(f.follower, f.followee, f.status); });
         var grp = {};
-        Object.keys(acc).forEach(function (id) { var a = acc[id], g = (a.mine ? 'me' : a.fid) + '|' + tagOf(a); if (a.mine || a.fid) (grp[g] = grp[g] || []).push(id); });
+        Object.keys(acc).forEach(function (id) { var a = acc[id], g = a.mine ? 'me' : a.fid + '|' + tagOf(a); if (a.mine || a.fid) (grp[g] = grp[g] || []).push(id); });
         Object.keys(grp).forEach(function (g) { var l = grp[g]; l.forEach(function (x) { l.forEach(function (y) { add(x, y, 'ok'); }); }); });
         (st.follows || []).forEach(function (f) { var b = acc[f.followee]; if (f.status === 'ok' && b && isChar(b)) add(f.followee, f.follower, 'ok'); });
         folSt = st; folC = out; return out;
