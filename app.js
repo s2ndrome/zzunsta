@@ -157,7 +157,7 @@
             loadAt = Date.now(); build();
             if (!myAccs().length) view = { p: 'setup' };
             render();
-        } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || 'error'); if (!st) render(); } }
+        } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
         loading = false;
     }
     function build() {
@@ -366,9 +366,9 @@
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
     function postHTML(p, full) {
         var a = acc[p.account] || {}, cm = p.comments || [], nl = (p.likes || []).length;
-        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>' + (p.tr && trOn() ? '<p class="cap tr-cap">' + esc(p.tr) + '</p>' : '');
-        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + trH(p) + '</p>' : '', nc = cm.length;
-        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trH(c) + '</p>'; }).join('');
+        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>' + (trUI(p.text, p.tr, 'tr') ? '<p class="cap tr-cap">' + trUI(p.text, p.tr, 'tr') + '</p>' : '');
+        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + trUI(p.text, p.tr, 'tr') + '</p>' : '', nc = cm.length;
+        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trUI(c.text, c.tr, 'tr') + '</p>'; }).join('');
         return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<span>' + esc(a.handle || '') + (a.private ? ic('lock', 'tiny') : '') + '<small>' + when(p.at) + '</small></span></button>' +
             (p.mine ? hb('more', 'data-pmore="' + esc(p.id) + '"', '더보기') : '') + '</header>' + media +
             '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<span class="n">' + nl + '</span>' : '') +
@@ -418,7 +418,7 @@
         };
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
-            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + esc(c.text) + trH(c) + '</p>' +
+            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + esc(c.text) + trUI(c.text, c.tr, 'tr') + '</p>' +
                 '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
@@ -528,6 +528,35 @@
 
     // ---- 설정
     // 화면 모드: 자동(폰 설정) · 라이트 · 다크
+    var trOpen = {}, trCache = {};
+    function trKey(t) { t = String(t || ''); return t.length + ':' + t.slice(0, 60); }
+    function trForeign(t) { t = String(t || ''); var h = (t.match(/[가-힣]/g) || []).length, f = (t.match(/[A-Za-zÀ-ɏЀ-ӿ぀-ヿ一-鿿]/g) || []).length; return f >= 3 && f > h * 2; }
+    function trUI(text, tr, cls) {
+        if (!text || (!tr && !trForeign(text))) return '';
+        var k = trKey(text), v = tr || trCache[k] || '', open = !!(trOpen[k] && v);
+        return '<span class="trw"><button type="button" class="trb" data-trb="1" data-t="' + esc(text) + '" data-tr="' + esc(tr || '') + '">' + (open ? '번역 숨기기' : '번역 보기') + '</button><span class="' + cls + '"' + (open ? '' : ' hidden') + '>' + esc(v) + '</span></span>';
+    }
+    async function trDevice(t) {
+        try {
+            if (!('Translator' in self)) return '';
+            var src = /[぀-ヿ]/.test(t) ? 'ja' : /[一-鿿]/.test(t) ? 'zh' : /[Ѐ-ӿ]/.test(t) ? 'ru' : 'en';
+            if ('LanguageDetector' in self) { try { var r = await (await LanguageDetector.create()).detect(t); if (r && r[0] && r[0].detectedLanguage) src = r[0].detectedLanguage; } catch (e) {} }
+            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) === 'unavailable') return '';
+            return await (await Translator.create({ sourceLanguage: src, targetLanguage: 'ko' })).translate(t);
+        } catch (e) { return ''; }
+    }
+    document.addEventListener('click', async function (e) {
+        var b = e.target && e.target.closest && e.target.closest('[data-trb]'); if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        var t = b.dataset.t || '', k = trKey(t), box = b.nextElementSibling, v = b.dataset.tr || trCache[k] || '';
+        if (trOpen[k] && !box.hidden) { delete trOpen[k]; box.hidden = true; b.textContent = '번역 보기'; return; }
+        if (!v) {
+            b.textContent = '번역 중…'; v = await trDevice(t);
+            if (!v) { b.textContent = '번역 보기'; window.open('https://translate.google.com/?sl=auto&tl=ko&op=translate&text=' + encodeURIComponent(t.slice(0, 4000)), '_blank', 'noopener'); return; }
+            trCache[k] = v; box.textContent = v;
+        }
+        trOpen[k] = 1; box.hidden = false; b.textContent = '번역 숨기기';
+    }, true);
     function trOn() { try { return localStorage.getItem('zu_tr') !== 'off'; } catch (e) { return true; } }
     function trH(x) { return x && x.tr && trOn() ? '<span class="tr">' + esc(x.tr) + '</span>' : ''; }
     function theme() { var t = null; try { t = localStorage.getItem('zu_theme'); } catch (e) {} return t === 'light' || t === 'dark' ? t : 'auto'; }
@@ -555,7 +584,7 @@
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
             '<p class="grp-h">앱</p><div class="grp"><div class="row"><span class="ri">' + ic('sun') + '</span><span class="rt"><b>화면 모드</b></span><span class="seg" id="thm">' +
                 [['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(function (x) { return '<button type="button" data-thm="' + x[0] + '"' + (theme() === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</span></div>' +
-            '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>번역 보기</b><small>외국어 글 · 댓글 · 디엠 밑에 한국어 번역</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
+            '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>디엠 번역 보기</b><small>외국어 디엠 밑에 한국어 번역. 글 · 댓글은 밑의 ‘번역 보기’를 누르면 보여요</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
             row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') +
             row('data-report="1"', 'flag', '오류 · 버그 제보', '안 되는 것 · 이상한 것을 알려 주세요') + '</div>' +
             (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'

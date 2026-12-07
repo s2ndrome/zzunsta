@@ -266,3 +266,25 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .lg-q { gap: 6px; }
 .lg-q span { white-space: normal; font-size: 15px; line-height: 1.35; color: var(--sub); word-break: keep-all; }
 .lg-q span.on { font-size: 18px; font-weight: 700; color: var(--fg); }
+
+/* 번역 보기 (인스타처럼 눌러야 보임) */
+.trw { display: inline; }
+.trw [hidden] { display: none !important; }
+.trb { display: inline-block; background: none; border: 0; padding: 0; margin: 0 0 0 6px; font: inherit; font-size: 12px; font-weight: 600; color: #8e8e93; cursor: pointer; vertical-align: baseline; }
+.tr-cap .trb, .fd-textpost .trb { margin-left: 0; }
+/* 로그인: 한 화면에 (세로 스크롤 없이), 위 빈 줄 없애고 가운데로 모음 */
+body:has(.login) #top { display: none; }
+.login { min-height: 100vh; min-height: 100dvh; box-sizing: border-box; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 18px max(14px, env(safe-area-inset-bottom)); }
+.login .lg-title { margin: 0 0 18px; }
+.login .lg-card { margin: 0; }
+.login .lg-foot { margin-top: 16px; }
+#app:has(.login) { padding-bottom: 0; }
+/* 가로 스크롤 막기: 제목이 길어도 화면 밖으로 안 나감 */
+html, body { overflow-x: clip; max-width: 100%; }
+#top { grid-template-columns: minmax(44px, 1fr) minmax(0, auto) minmax(44px, 1fr); }
+#top .tt { min-width: 0; max-width: 100%; overflow: hidden; }
+.dm-who { min-width: 0; max-width: 100%; }
+.dm-who span { min-width: 0; overflow: hidden; }
+.dm-who b, .dm-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbar { box-sizing: border-box; }
+.dbar input { min-width: 0; }
