@@ -70,8 +70,12 @@
         if (Date.now() < s.exp - 60000) return s.at;
         var r = await fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.rt }) });
         if (r.status === 400 || r.status === 401) {
-            var s2 = sess(); if (s2 && s2.rt !== s.rt && Date.now() < s2.exp - 60000) return s2.at;   // 다른 탭이 먼저 연장함
-            sessSave(null); toast('로그인이 풀렸어요. 다시 로그인해 주세요', 3000); return null;
+            var why = ''; try { var ej = await r.json(); why = String(ej.error_code || ej.error || r.status).slice(0, 40); } catch (e) { why = String(r.status); }
+            await new Promise(function (ok) { setTimeout(ok, 1500); });          // 다른 탭 · 창이 먼저 연장했으면 그걸 씀
+            var s2 = sess(); if (s2 && s2.rt !== s.rt) return s2.exp > Date.now() + 60000 ? s2.at : tok();
+            if (s2 && s2.rt === s.rt) sessSave(null);
+            LS('zu_why', new Date().toLocaleString() + ' · ' + why);                // 왜 풀렸는지 (토큰 · 개인정보 아님)
+            toast('로그인이 풀렸어요. 다시 로그인해 주세요', 3000); return null;
         }
         if (!r.ok) throw E('net', r.status);
         var j = await r.json(); setTok(j); return j.access_token;
@@ -231,7 +235,7 @@
         top('');
         m.innerHTML = '<div class="login"><h1 class="lg-title"><span class="gtx">zzunsta</span></h1>' +
             '<div class="card lg-card"><div class="lg-head"><span class="gtx">친구들과 캐릭터가 모이는 곳</span><i class="spin"></i></div><div id="lgIn"></div></div>' +
-            '<p class="lg-foot">로그인하면 바로 시작해요</p></div>';
+            '<p class="lg-foot">로그인하면 바로 시작해요' + (LS('zu_why') ? '<br><small>지난번 로그인이 풀린 이유: ' + esc(LS('zu_why')) + '</small>' : '') + '</p></div>';
         lgDraw();
     }
     function lgDraw() {
