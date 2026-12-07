@@ -457,7 +457,7 @@
         m.innerHTML = '<div class="prof"><div class="card pr-card"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + (lockd && !ps.length ? '-' : ps.length) + '</b>게시물</span><button type="button" data-fl="fol"><b>' + followers(id).length + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + following(id).length + '</b>팔로잉</button></div></div>' +
             '<div class="pr-info"><b>' + esc(a.name || a.handle) + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + esc(a.bio) + '</p>' : '') +
             links.map(function (l) { var u = l.split(/\s+/).pop(); return '<a href="' + esc(/^https?:/.test(u) ? u : 'https://' + u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https?:\/\//, '')) + '</a>'; }).join('') +
-            (isChar(a) ? '<span class="site">캐릭터</span>' : '') + '</div><div class="pr-btn">' + btns + '</div></div>' +
+            '</div><div class="pr-btn">' + btns + '</div></div>' +
             (lockd ? '<div class="lockd"><span class="lk-ic">' + ic('lock') + '</span><span class="rt"><b>' + (a.private ? '비공개 계정입니다' : '팔로우하면 게시물이 보여요') + '</b><small>' +
                 (a.private ? '사진과 동영상을 보려면 서로 팔로우하세요.' : '팔로우 요청이 수락되면 사진과 글을 볼 수 있어요.') + '</small></span></div>'
                 : ps.length ? '<div class="grid">' + ps.map(function (p) { return '<button type="button" class="gt' + (p.photo ? '' : ' txt') + '" data-open="' + esc(p.id) + '">' + (p.photo ? '<span class="gi" data-img="' + esc(p.photo) + '"></span>' : '<span>' + esc(String(p.text).slice(0, 60)) + '</span>') + '</button>'; }).join('') + '</div>'
