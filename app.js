@@ -705,6 +705,7 @@
                 .catch(function () { charCfg = { account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false, err: 1 }; if (view.p === 'char') render(); });
             return;
         }
+        if (charCfg.ask_at && !charCfg._fresh) { charCfg._fresh = 1; rpc('zu_char_get', {}).then(function (r) { if (r) { charCfg = Object.assign(charCfg, r); } setTimeout(function () { if (charCfg) charCfg._fresh = 0; }, 30000); var el = view.p === 'char' && r && !r.ask_at && $('.page > .ask-st'); if (el) el.outerHTML = askState(); }).catch(function () {}); }
         var u = charCfg.usage || {}, lim = charCfg.limits || {};
         var sw = function (id, t, sub, on) { return '<label class="row"><span class="rt"><b>' + t + '</b><small>' + sub + '</small></span><input type="checkbox" class="sw" id="' + id + '"' + (on ? ' checked' : '') + '></label>'; };
         var us = function (k, t) { return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b></span><small>' + (u[k] || 0) + ' / ' + lim[k] + '</small></div>' : ''; };
@@ -926,7 +927,7 @@
         return m ? '<div class="ask-st"><small>' + m + '</small></div>' : '';
     }
     async function askSheet() {
-        if (!charCfg || !charCfg.limits) { try { charCfg = Object.assign({}, charCfg || {}, await rpc('zu_char_get', {}) || {}); } catch (e) { return toast('캐릭터 설정을 못 불러왔어요', 2000); } }
+        try { charCfg = Object.assign({}, charCfg || {}, await rpc('zu_char_get', {}) || {}); } catch (e) { if (!charCfg || !charCfg.limits) return toast('캐릭터 설정을 못 불러왔어요', 2000); }   // 부탁 결과 · 남은 한도는 늘 새로
         var c = charCfg, u = c.usage || {}, lim = c.limits || {};
         var left = lim.post != null && !c.has_key ? Math.max(0, lim.post - (u.post || 0)) : null;
         sheet('게시물 부탁하기', '<div class="ask">' + askState() +
