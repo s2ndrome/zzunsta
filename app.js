@@ -4,6 +4,27 @@
    - 토큰 · 대화 내용은 콘솔에 찍지 않음 */
 (function () {
     'use strict';
+
+    (function () {           // 기기 저장 공간이 꽉 차면: 다시 받을 수 있는 캐시부터 지우고 한 번 더
+        try {
+            var S = window.Storage && Storage.prototype, set0 = S && S.setItem;
+            if (!set0 || set0.__g) return;
+            var keep = /sess|login|token|tok|vault|key|auth|seen|cur$|theme/i;
+            var free = function (st, need) {
+                var l = [];
+                for (var i = 0; i < st.length; i++) { var k = st.key(i), v = st.getItem(k) || ''; l.push([k, v.length, /^sb_ph:|^fd_fb:|cache|img|ph:/i.test(k) ? 0 : 1]); }
+                l.sort(function (a, b) { return a[2] - b[2] || b[1] - a[1]; });
+                var got = 0;
+                l.forEach(function (x) { if (got > need + 50000 || (x[2] && keep.test(x[0])) || x[1] < 2000) return; st.removeItem(x[0]); got += x[1]; });
+                return got;
+            };
+            var g = function (k, v) {
+                try { return set0.call(this, k, v); }
+                catch (e) { if (!/quota/i.test(String(e && (e.name || e.message)))) throw e; if (free(this, String(v).length)) return set0.call(this, k, v); throw e; }
+            };
+            g.__g = 1; S.setItem = g;
+        } catch (e) {}
+    })();
     var SB_URL = 'https://deduzyzoumbinwynwejz.supabase.co', SB_KEY = 'sb_publishable_TqVe7LddWfTfW8lZ4BJq4A_aMZkMkgj';
     var TAG = 'zu', SITE_NAMES = { zu: 'zzunsta' };
     var $ = function (q, r) { return (r || document).querySelector(q); }, $$ = function (q, r) { return Array.prototype.slice.call((r || document).querySelectorAll(q)); };
@@ -397,9 +418,14 @@
         if (!p) { m.innerHTML = '<p class="empty">게시물이 없어요 (지워졌거나 볼 수 없어요)</p>'; return bindCommon(); }
         var cm = p.comments || [], byId = {}; cm.forEach(function (c) { byId[c.id] = c; });
         var tops = cm.filter(function (c) { return !c.reply_to || !byId[c.reply_to]; });
+        var atTag = function (c) {          // 답글: 누구에게 단 건지 @아이디 (글에 이미 있으면 안 붙임)
+            var to = c.reply_to && byId[c.reply_to]; if (!to || to.account === c.account) return '';
+            var h = handle(to.account); if (String(c.text || '').trim().toLowerCase().indexOf('@' + String(h).toLowerCase()) === 0) return '';
+            return '<span class="at" data-prof="' + esc(to.account) + '">@' + esc(h) + '</span> ';
+        };
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
-            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trH(c) + '</p>' +
+            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + esc(c.text) + trH(c) + '</p>' +
                 '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
@@ -661,7 +687,7 @@
                 '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((charCfg.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
             ((charCfg.worlds || []).length ? '<p class="grp-h">공용 세계관</p><div class="grp"><label class="row"><span class="rt"><b>세계관</b><small>고르면 그 세계관 안에서 움직여요</small></span>' +
                 '<select class="sel" id="chW"><option value="">안 씀</option>' + charCfg.worlds.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === String(charCfg.world_id) ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
-            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + us('reply', '답장') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
+            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         $('#chGo').onclick = async function () {
             var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value };
@@ -718,7 +744,7 @@
         fol().forEach(function (f) { if (my[f.followee] && !my[f.follower]) ev.push({ t: f.status === 'pending' ? 'req' : 'fol', who: f.follower, to: f.followee, at: f.created_at }); });
         ((st && st.posts) || []).forEach(function (p) {
             if (!p.mine) return;
-            (p.comments || []).forEach(function (c) { if (!c.mine) ev.push({ t: 'cm', who: c.account, pid: p.id, text: c.text, at: c.at }); });
+            (p.comments || []).forEach(function (c) { if (c.account !== p.account && !(c.mine && mineIds[c.account] && !isChar(acc[c.account] || {}))) ev.push({ t: 'cm', who: c.account, pid: p.id, text: c.text, at: c.at }); });   // 내 캐릭터가 단 댓글도 알림 (내가 직접 단 건 빼고)
         });
         return ev.sort(byAtDesc).slice(0, 80);
     }
@@ -746,10 +772,14 @@
         var th = {};
         dms().forEach(function (d) {
             var meSide = mineIds[d.from_acc] ? d.from_acc : mineIds[d.to_acc] ? d.to_acc : null; if (!meSide) return;
+            if (mineIds[d.from_acc] && mineIds[d.to_acc]) {          // 내 계정끼리: 지금 쓰는 계정 쪽에서 보는 대화 하나로
+                var cu = (cur() || {}).id;
+                meSide = cu === d.to_acc ? d.to_acc : cu === d.from_acc ? d.from_acc : (d.from_acc < d.to_acc ? d.from_acc : d.to_acc);
+            }
             var other = meSide === d.from_acc ? d.to_acc : d.from_acc, k = meSide + ':' + other;
             var t = th[k] = th[k] || { me: meSide, to: other, l: [] }; t.l.push(d);
         });
-        return Object.keys(th).map(function (k) { var t = th[k]; t.l.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }); t.last = t.l[t.l.length - 1]; t.unread = !mineIds[t.last.from_acc] && t.last.created_at > (dmSeen()[k] || ''); return t; })
+        return Object.keys(th).map(function (k) { var t = th[k]; t.l.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }); t.last = t.l[t.l.length - 1]; t.unread = t.last.from_acc !== t.me && t.last.created_at > (dmSeen()[k] || ''); return t; })
             .sort(function (a, b) { return a.last.created_at < b.last.created_at ? 1 : -1; });
     }
     function dmUnread() { return threads().some(function (t) { return t.unread; }); }
@@ -759,7 +789,7 @@
         var l = threads();
         m.innerHTML = '<p class="sec">메시지</p>' + (l.length ? '<div class="lst">' + l.map(function (t) {
             var a = acc[t.to] || {}, my = acc[t.me] || {};
-            return '<button type="button" class="li dm' + (t.unread ? ' unr' : '') + '" data-th="' + esc(t.me + ':' + t.to) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.name || a.handle || '') + '</b><small>' + (mineIds[t.last.from_acc] ? '나: ' : '') + esc(String(t.last.text || (t.last.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(t.last.created_at) + (myAccs().length > 1 ? ' · @' + esc(my.handle || '') : '') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
+            return '<button type="button" class="li dm' + (t.unread ? ' unr' : '') + '" data-th="' + esc(t.me + ':' + t.to) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.name || a.handle || '') + '</b><small>' + (t.last.from_acc === t.me ? '나: ' : '') + esc(String(t.last.text || (t.last.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(t.last.created_at) + (myAccs().length > 1 ? ' · @' + esc(my.handle || '') : '') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
         }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('send') + '</span><b>아직 메시지가 없어요</b><small>오른쪽 위 ＋로 시작해요</small></div>');
         bindCommon();
         $$('[data-th]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.th.split(':'); go({ p: 'dmt', me: x[0], to: x[1] }); }; });
@@ -791,7 +821,7 @@
         if (t.last && dmSeen()[k] !== t.last.created_at) { var ds = dmSeen(); ds[k] = t.last.created_at; keep('zu_dmseen', JSON.stringify(ds)); }
         top('<button type="button" class="dm-who" data-prof="' + esc(view.to) + '">' + av(a, 'sm') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'));
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
-            var mine = mineIds[d.from_acc];
+            var mine = d.from_acc === view.me;
             return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
             '<div class="dbar"><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';

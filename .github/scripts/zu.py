@@ -152,6 +152,8 @@ def parse(t):
 
 def mock_text(prompt):
     """테스트용 답 (실제 AI 안 부름)"""
+    if MOCK == 'fail':
+        return ''
     if '"msgs"' in prompt:
         return json.dumps({'msgs': [{'text': 'mock reply', 'tr': '모의 답장'}]})
     if '"photo"' in prompt:
@@ -194,6 +196,11 @@ def run_char(c, worlds):
     world = (worlds.get(str(c.get('world_id'))) or {}).get('text', '') if c.get('world_id') else ''
     sysp = system_for(c, world)
     acts, newest, posted = [], seen, False
+    hold = [None]                                   # 이 시각 전까지만 '봤음' (못 한 것부터 다음에 다시)
+
+    def keep_from(t):
+        t = ts(t) - dt.timedelta(microseconds=1)
+        hold[0] = t if hold[0] is None else min(hold[0], t)
     lid = lambda k: f'zu{k}{int(time.time() * 1000)}{random.randint(100, 999)}'
 
     # 1) 디엠 답장
@@ -202,16 +209,26 @@ def run_char(c, worlds):
     for d in new_in:
         newest = max(newest, ts(d.get('created_at')))
     if c.get('auto_reply', True):
-        for other in list(dict.fromkeys(d['from_acc'] for d in new_in))[:MAX_THREADS]:
-            if time.time() > DEADLINE or not rpc('zu_use', {'o': o, 'k': 'reply'}):
+        others = list(dict.fromkeys(d['from_acc'] for d in new_in))
+        first_in = lambda x: min(d['created_at'] for d in new_in if d['from_acc'] == x)
+        for i, other in enumerate(others):
+            if i >= MAX_THREADS or time.time() > DEADLINE:
+                for x in others[i:]:
+                    keep_from(first_in(x))
                 break
             th = [d for d in dms if {d.get('from_acc'), d.get('to_acc')} == {me, other}][-16:]
+            if len(th) >= 6 and all(d.get('bot') for d in th[-6:]):
+                continue                            # 캐릭터끼리 끝없이 주고받는 것 막기 (사람이 끼면 다시)
+            if not rpc('zu_use', {'o': o, 'k': 'reply:' + other}):
+                continue                            # 이 상대와는 오늘 10번 다 함 → 내일 (다른 상대는 계속)
             them = who(st, other)
             hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
             p = (f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
-                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 답장해. 말풍선 1~3개.\n'
+                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
             r = parse(gemini(sysp, p))
+            if not r:
+                keep_from(first_in(other))
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]
                 if t:
@@ -231,14 +248,20 @@ def run_char(c, worlds):
                 if cm.get('id') not in replied:
                     todo.append((p, cm))
     if c.get('auto_reply', True):
-        for p, cm in todo[:MAX_CMTS]:
-            if time.time() > DEADLINE or not rpc('zu_use', {'o': o, 'k': 'comment'}):
+        for i, (p, cm) in enumerate(todo):
+            if i >= MAX_CMTS or time.time() > DEADLINE:
+                for _, x in todo[i:]:
+                    keep_from(x.get('at'))
+                break
+            if not rpc('zu_use', {'o': o, 'k': 'comment'}):
                 break
             a = who(st, cm.get('account'))
             q = (f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
                  '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
+            if not t:
+                keep_from(cm.get('at'))
             if t:
                 acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
 
@@ -285,6 +308,8 @@ def run_char(c, worlds):
         bad = [x for x in res if isinstance(x, dict) and x.get('error')]
         for x in bad:
             err('서버 ' + str(x['error'])[:40])
+    if hold[0] is not None:
+        newest = max(seen, min(newest, hold[0]))
     rpc('zu_work_done', {'acc': me, 'seen': newest.isoformat(), 'posted': posted})
     return len(acts)
 
