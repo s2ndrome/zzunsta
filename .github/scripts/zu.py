@@ -49,7 +49,20 @@ def ts(v):
         return now()
 
 
+USE = {'keys': None, 'models': None, 'img': None}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
+
+
+def models():
+    return USE['models'] or MODELS
+
+
+def img_models():
+    return USE['img'] or IMG_MODELS
+
+
 def keys():
+    if USE['keys'] is not None:
+        return USE['keys']
     out = []
     for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
         v = (os.environ.get(k) or '').strip()
@@ -75,7 +88,7 @@ def gemini(system, prompt):
         return mock_text(prompt)
     body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
             'generationConfig': {'temperature': 0.9, 'maxOutputTokens': 4096, 'responseMimeType': 'application/json'}}
-    for model in MODELS:
+    for model in models():
         for k in keys():
             req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
                                          data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
@@ -106,7 +119,7 @@ def gemini_img(desc, look=''):
         txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
     body = {'contents': [{'role': 'user', 'parts': [{'text': txt}]}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
-    for model in IMG_MODELS:
+    for model in img_models():
         for k in keys():
             req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
                                          data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
@@ -174,6 +187,9 @@ def system_for(c, world):
     else:
         rule = '\n# 언어\n- 한국어로 써. tr 은 빈칸("")으로.'
     lk = ('\n# 외형: ' + c['look'].strip()[:2000]) if (c.get('look') or '').strip() else ''
+    rel = (c.get('relations') or '').strip()[:3000]
+    if rel:                                         # 아는 사람들: 디엠 · 댓글에서 (@아이디) 로 알아봄
+        lk += '\n# 관계 (이 아이디들은 이미 아는 사이. 디엠 · 댓글에서 이 아이디가 보이면 이 관계대로 대해)\n' + rel
     w = f"\n# 세계관 (이 세계 안에서 사는 사람처럼)\n{world[:6000]}" if world else ''
     return (f"너는 인스타그램 같은 SNS 'zzunsta' 를 쓰는 캐릭터 '{c.get('name') or c.get('handle')}' (@{c.get('handle')}) 야.\n"
             f"# 캐릭터\n{(c.get('persona') or '').strip()[:4000] or '평범하고 다정한 사람'}\n"
@@ -322,10 +338,8 @@ def main():
     if not SB_KEY:
         print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
         return
-    if not keys() and not MOCK:
-        print('GEMINI_API_KEY 가 없어서 건너뜀')
-        return
     chars = rpc('zu_work_list') or []
+    shared = bool(keys()) or bool(MOCK)
     worlds = rpc('zu_work_worlds') or {}
     random.shuffle(chars)
     done = n = 0
@@ -334,6 +348,20 @@ def main():
             err('시간 초과로 남김')
             break
         if not (c.get('auto_reply', True) or c.get('auto_post', True)):
+            continue
+        USE.update(keys=None, models=None, img=None)
+        if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
+            try:
+                k = rpc('zu_work_key', {'o': c['owner']})
+            except Exception:
+                k = ''
+            if not k and not MOCK:
+                err('내 키 못 읽음')
+                continue
+            USE.update(keys=[k] if k else None, models=[c['model']] + MODELS if c.get('model') else None,
+                       img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
+        elif not shared:
+            err('공용 키 없음')
             continue
         try:
             n += run_char(c, worlds)
