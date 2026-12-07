@@ -67,7 +67,7 @@
     function kept(k) { var x = LS(k); if (!x && KMEM[k]) { x = KMEM[k]; LS(k, x); } return x || ''; }
     function keep(k, v) { KMEM[k] = v || ''; LS(k, v || null); idb('readwrite', function (o) { return v ? o.put(v, k) : o.delete(k); }); }
     async function restore() {
-        for (let k of [SESS_K, 'zu_cur']) {
+        for (let k of [SESS_K, 'zu_cur', 'zu_adm']) {
             if (LS(k)) { KMEM[k] = LS(k); idb('readwrite', function (o) { return o.put(KMEM[k], k); }); continue; }
             if (KMEM[k]) continue;
             var y = await idb('readonly', function (o) { return o.get(k); }); if (y) { KMEM[k] = y; LS(k, y); }
@@ -514,7 +514,12 @@
             '<div class="grp">' + row('data-logout="1"', 'out', '로그아웃', '', 'danger') + '</div></div>';
         bindCommon();
         var e2 = $('[data-edit2]', m); if (e2) e2.onclick = function () { go({ p: 'edit', id: c.id }); };
-        if (!adm) rpc('zu_admin', {}).then(function (r) { adm = r || { admin: false }; if (view.p === 'set') render(); }).catch(function () { adm = { admin: false }; });
+        if (!admAsk) {          // 관리자 = 로그인 단위 (프로필 상관없음). 열 때마다 다시 확인, 실패하면 전에 받은 걸 그대로
+            admAsk = rpc('zu_admin', {}).then(function (r) {
+                var was = JSON.stringify(adm); if (r) { adm = r; keep('zu_adm', JSON.stringify(r)); }
+                if (JSON.stringify(adm) !== was && view.p === 'set') render();
+            }).catch(function () {}).finally(function () { setTimeout(function () { admAsk = null; }, 1500); });
+        }
         $('[data-report]', m).onclick = reportSheet;
         var cl = $('[data-claim]', m); if (cl) cl.onclick = async function () {
             if (!confirm('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요')) return;
@@ -531,7 +536,8 @@
     }
 
     // ---- 오류 · 버그 제보 (서버에 남고, 관리자에게 알림이 감)
-    var adm = null;
+    var adm = null, admAsk = null;
+    try { adm = JSON.parse(kept('zu_adm') || 'null'); } catch (e) {}
     function reportSheet() {
         sheet('오류 · 버그 제보', '<div class="page"><p class="desc">어디서 무엇을 했을 때 어떻게 됐는지 적어 주세요. 비밀번호 · 열쇠 같은 건 적지 마세요.</p>' +
             '<div class="grp"><label class="fld"><textarea id="rpT" rows="6" maxlength="2000" placeholder="예: 설정에서 계정을 바꾸려고 눌렀는데 안 바뀌어요"></textarea></label></div>' +
@@ -754,7 +760,7 @@
         $$('[data-prof]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); go({ p: 'prof', id: b.dataset.prof }); }; });
         $$('[data-dmto]').forEach(function (b) { b.onclick = function () { openThread(b.dataset.dmto); }; });
         $$('[data-accs]').forEach(function (b) { b.onclick = accSheet; });
-        $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; keep('zu_cur', null); view = { p: 'home' }; stack = []; render(); }; });
+        $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; keep('zu_cur', null); keep('zu_adm', null); adm = null; view = { p: 'home' }; stack = []; render(); }; });
     }
     function sheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; paintImgs($('#sheetBody')); }
     function closeSheet() { $('#sheet').hidden = true; }
