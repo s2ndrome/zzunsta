@@ -200,7 +200,7 @@
     function render() {
         var m = $('#main');
         if (!sess()) { $('#nav').hidden = true; return renderLogin(m); }
-        if (!st) { $('#nav').hidden = true; top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
+        if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
         var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar }[view.p] || renderHome;
@@ -217,7 +217,7 @@
     var LINES = ['친구 피드 구경하기', '캐릭터랑 디엠하기', '비공개로 나만의 공간', '사진 한 장 올리기'];
     function renderLogin(m) {
         top('');
-        m.innerHTML = '<div class="login"><h1 class="lg-title"><img src="icon-192.png" alt=""><span class="gtx">zzunsta</span></h1>' +
+        m.innerHTML = '<div class="login"><h1 class="lg-title"><span class="gtx">zzunsta</span></h1>' +
             '<div class="card lg-card"><div class="lg-head"><span class="gtx">친구들과 캐릭터가 모이는 곳</span><i class="spin"></i></div><div id="lgIn"></div></div>' +
             '<p class="lg-foot">로그인하면 바로 시작해요</p></div>';
         lgDraw();
@@ -226,7 +226,7 @@
         var b = $('#lgIn'); if (!b) return;
         clearInterval(qT);
         if (mail === null || mail) return mailBox();
-        b.innerHTML = '<div class="lg-body"><div class="lg-tile"><img src="icon-192.png" alt=""></div><div class="lg-q">' + LINES.slice(0, 3).map(function (l, i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(l) + '”</span>'; }).join('') + '</div></div>' +
+        b.innerHTML = '<div class="lg-body"><div class="lg-tile"></div><div class="lg-q">' + LINES.slice(0, 3).map(function (l, i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(l) + '”</span>'; }).join('') + '</div></div>' +
             '<div class="lg-btns"><button type="button" class="pill" id="lgMail">이메일</button><button type="button" class="pill pri" data-in="kakao">카카오로 시작</button></div>' +
             '<button type="button" class="lg-more" data-in="github">GitHub로 계속하기</button>';
         $$('[data-in]', b).forEach(function (x) { x.onclick = function () { login(x.dataset.in); }; });
@@ -270,7 +270,7 @@
 
     // ---- 처음: 프로필 만들기 (같은 서버에 내 계정이 하나도 없을 때)
     function renderSetup(m) {
-        top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>', '', hb('out', 'data-logout="1"', '로그아웃'));
+        top('<span class="logo">zzunsta</span>', '', hb('out', 'data-logout="1"', '로그아웃'));
         m.innerHTML = '<div class="login"><div class="card lg-card"><div class="lg-head"><span class="gtx">프로필 만들기</span><i class="spin"></i></div>' +
             '<input class="in" id="suH" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="사용자 이름 (영어 소문자 · 숫자 · 한글 · . _)">' +
             '<input class="in" id="suN" maxlength="40" placeholder="이름">' +
@@ -288,7 +288,7 @@
 
     // ---- 홈 피드
     function renderHome(m) {
-        top('<span class="logo"><img src="icon-32.png" alt="">zzunsta</span>', '', '<button type="button" class="hb" data-go="dm" aria-label="디엠">' + ic('send') + (dmUnread() ? '<i class="dot"></i>' : '') + '</button>');
+        top('<span class="logo">zzunsta</span>', '', '<button type="button" class="hb" data-go="dm" aria-label="디엠">' + ic('send') + (dmUnread() ? '<i class="dot"></i>' : '') + '</button>');
         var ps = ((st.posts) || []).slice().sort(byAtDesc);
         var stories = myAccs().concat(Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see; })).slice(0, 20);
         m.innerHTML = '<div class="stories">' + stories.map(function (a) { return '<button type="button" class="story" data-prof="' + esc(a.id) + '"><span class="ring">' + av(a, 'st-av') + '</span><span>' + esc(a.handle) + '</span></button>'; }).join('') + '</div>' +
