@@ -260,3 +260,9 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .cb .at { color: #00376b; cursor: pointer; }
 :root[data-theme="dark"] .cb .at { color: #e0f1ff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cb .at { color: #e0f1ff; } }
+/* 로그인 카드: 움직임 없이 */
+.lg-card .spin, .lg-tile::before { animation: none; }
+.lg-head { font-weight: 700; letter-spacing: .02em; }
+.lg-q { gap: 6px; }
+.lg-q span { white-space: normal; font-size: 15px; line-height: 1.35; color: var(--sub); word-break: keep-all; }
+.lg-q span.on { font-size: 18px; font-weight: 700; color: var(--fg); }

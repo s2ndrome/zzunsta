@@ -289,11 +289,10 @@
 
     // ---- 로그인 (카드 하나: 위 그라데이션 글씨 · 돌아가는 고리 · 바뀌는 문구 · 알약 버튼 둘)
     var mail = '', qT = 0;
-    var LINES = ['친구 피드 구경하기', '캐릭터랑 디엠하기', '비공개로 나만의 공간', '사진 한 장 올리기'];
     function renderLogin(m) {
         top('');
         m.innerHTML = '<div class="login"><h1 class="lg-title"><span class="gtx">zzunsta</span></h1>' +
-            '<div class="card lg-card"><div class="lg-head"><span class="gtx">친구들과 캐릭터가 모이는 곳</span><i class="spin"></i></div><div id="lgIn"></div></div>' +
+            '<div class="card lg-card"><div class="lg-head"><span class="gtx">LET\'s ZZUN</span><i class="spin"></i></div><div id="lgIn"></div></div>' +
             '<p class="lg-foot">로그인하면 바로 시작해요' + (LS('zu_why') ? '<br><small>지난번 로그인이 풀린 이유: ' + esc(LS('zu_why')) + '</small>' : '') + '</p></div>';
         lgDraw();
     }
@@ -301,17 +300,11 @@
         var b = $('#lgIn'); if (!b) return;
         clearInterval(qT);
         if (mail === null || mail) return mailBox();
-        b.innerHTML = '<div class="lg-body"><div class="lg-tile"></div><div class="lg-q">' + LINES.slice(0, 3).map(function (l, i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(l) + '”</span>'; }).join('') + '</div></div>' +
+        b.innerHTML = '<div class="lg-body"><div class="lg-tile"></div><div class="lg-q"><span class="on">야르르 야르르 비켜가세요</span><span>쭌스타가 나갑니다 길을비켜라</span></div></div>' +
             '<div class="lg-btns"><button type="button" class="pill" id="lgMail">이메일</button><button type="button" class="pill pri" data-in="kakao">카카오로 시작</button></div>' +
             '<button type="button" class="lg-more" data-in="github">GitHub로 계속하기</button>';
         $$('[data-in]', b).forEach(function (x) { x.onclick = function () { login(x.dataset.in); }; });
         $('#lgMail').onclick = function () { mail = null; lgDraw(); };
-        var k = 0;
-        qT = setInterval(function () {
-            var q = $('.lg-q'); if (!q) return clearInterval(qT);
-            k = (k + 1) % LINES.length;
-            q.innerHTML = [0, 1, 2].map(function (i) { return '<span class="' + (i ? '' : 'on') + '">“' + esc(LINES[(k + i) % LINES.length]) + '”</span>'; }).join('');
-        }, 2600);
     }
     function mailBox() {
         var b = $('#lgIn'); if (!b) return;
