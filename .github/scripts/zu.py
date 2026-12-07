@@ -97,11 +97,14 @@ def gemini(system, prompt):
     return ''
 
 
-def gemini_img(desc):
-    """사진 한 장 → JPEG base64 (실패하면 '')"""
+def gemini_img(desc, look=''):
+    """사진 한 장 → JPEG base64 (실패하면 '')  look: 캐릭터 고정 외형 (사진에 캐릭터가 나오면 이 모습)"""
     if MOCK:
         return os.environ.get('ZU_MOCK_IMG', '')
-    body = {'contents': [{'role': 'user', 'parts': [{'text': 'A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc}]}],
+    txt = 'A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc
+    if look:
+        txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
+    body = {'contents': [{'role': 'user', 'parts': [{'text': txt}]}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
     for model in IMG_MODELS:
         for k in keys():
@@ -170,10 +173,11 @@ def system_for(c, world):
                 f"- 각 글마다 자연스러운 한국어 구어체 번역을 tr 에 따로 적어. text 안에는 한국어를 섞지 마.")
     else:
         rule = '\n# 언어\n- 한국어로 써. tr 은 빈칸("")으로.'
+    lk = ('\n# 외형: ' + c['look'].strip()[:2000]) if (c.get('look') or '').strip() else ''
     w = f"\n# 세계관 (이 세계 안에서 사는 사람처럼)\n{world[:6000]}" if world else ''
     return (f"너는 인스타그램 같은 SNS 'zzunsta' 를 쓰는 캐릭터 '{c.get('name') or c.get('handle')}' (@{c.get('handle')}) 야.\n"
             f"# 캐릭터\n{(c.get('persona') or '').strip()[:4000] or '평범하고 다정한 사람'}\n"
-            f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{w}{rule}\n"
+            f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{lk}{w}{rule}\n"
             "# 규칙\n- 진짜 사람처럼 짧고 자연스럽게. AI 라고 하지 마.\n- 이모지는 쓰지 마.\n- 지시한 JSON 하나만 출력해.")
 
 
@@ -297,7 +301,7 @@ def run_char(c, worlds):
                 post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
                 desc = str(r.get('photo') or '').strip()[:300]
                 if desc and c.get('auto_img') and rpc('zu_use', {'o': o, 'k': 'img'}):
-                    img = gemini_img(desc)
+                    img = gemini_img(desc, str(c.get('look') or '').strip()[:2000])
                     if img:
                         post['image'], post['photo_desc'] = img, desc
                 acts.append(post)

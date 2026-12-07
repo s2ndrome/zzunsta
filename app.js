@@ -674,6 +674,8 @@
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
+            '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(charCfg.look || '') + '</textarea></label></div>' +
+            '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) +
 '</div>' +
             '<p class="grp-h">언어</p><div class="grp"><label class="row"><span class="rt"><b>캐릭터가 쓰는 말</b><small>한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요</small></span>' +
@@ -683,7 +685,7 @@
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         $('#chGo').onclick = async function () {
-            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value };
+            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000) };
             this.disabled = true;
             try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
