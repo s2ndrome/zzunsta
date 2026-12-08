@@ -149,14 +149,14 @@
     // ---------------------------------------------------------------- 서버 상태
     var st = null, loading = false, loadAt = 0;
     var acc = {}, mineIds = {}, people = {}, extra = {};   // id → 계정
-    async function load(force) {
+    async function load(force, bg) {           // bg: 저절로 하는 새로고침 (글 쓰는 중이면 화면을 다시 안 그림)
         if (!sess() || loading || (!force && Date.now() - loadAt < 20000)) return;
         loading = true;
         try {
             st = await rpc('zz_state', {}) || {};
             loadAt = Date.now(); build();
             if (!myAccs().length) view = { p: 'setup' };
-            if (writing()) pendR = true; else render();
+            if ((bg || !force) && writing()) pendR = true; else render();
         } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
         loading = false;
     }
@@ -1214,7 +1214,7 @@
         });
     })();
     setInterval(function () { if (sess() && !document.hidden) load(); }, 30000);
-    setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true); }, 8000);
+    setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true, true); }, 8000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); checkBuild(); } });
     setTimeout(checkBuild, 4000);
     restore().then(boot, boot);
