@@ -13,7 +13,7 @@ textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px
 </style></head><body><div class="w">
 <h1>Supabase SQL</h1>
 <p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
-<p class="ver" id="ver">버전: 12월 08일 20:40 · 새 기능: 팔로우 · 맞팔 · 팔로워 수 고침 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
+<p class="ver" id="ver">버전: 12월 08일 21:59 · 새 기능: 새 모양 구글 키 (AQ.) 등록 + 팔로우 고침 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
 <button id="cp">SQL 전체 복사</button>
 <textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
 -- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
@@ -584,6 +584,8 @@ create table if not exists public.zu_keys (
   key text not null check (char_length(key) between 20 and 200),
   updated_at timestamptz not null default now()
 );
+alter table public.zu_keys drop constraint if exists zu_keys_key_check;
+alter table public.zu_keys add constraint zu_keys_key_check check (char_length(key) between 20 and 300);   -- 새 모양 키 (AQ.…) 도
 alter table public.zu_keys enable row level security;
 revoke all on public.zu_keys from anon, authenticated;
 create or replace function public.zu_key_set(k text) returns boolean
@@ -591,7 +593,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if _me() is null then raise exception 'login'; end if;
   if coalesce(k, '') = '' then delete from zu_keys where owner = _me(); return false; end if;
-  if k !~ '^[A-Za-z0-9_-]{20,200}$' then raise exception 'bad key'; end if;
+  if k !~ '^[A-Za-z0-9._-]+$' or char_length(k) not between 20 and 300 then raise exception 'bad key'; end if;     -- AIza… 와 새 모양 AQ.… 둘 다
   insert into zu_keys (owner, key) values (_me(), k) on conflict (owner) do update set key = excluded.key, updated_at = now();
   return true;
 end $$;

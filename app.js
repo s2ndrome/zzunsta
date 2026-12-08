@@ -996,7 +996,7 @@
                 '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((cv.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
             '<p class="grp-h">내 AI 키 (선택)</p><div class="grp">' +
                 '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (charCfg.has_key ? '등록됨 · 내 키와 내가 고른 모델로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (charCfg.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
-                '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (charCfg.has_key ? '새 키로 바꾸기' : 'AIza… 로 시작하는 키 붙여 넣기') + '"></label>' +
+                '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (charCfg.has_key ? '새 키로 바꾸기' : 'AIza… 나 AQ. … 로 시작하는 키 붙여 넣기') + '"></label>' +
                 '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
             '<p class="desc">본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
                 '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10). 디엠은 상대마다 하루 10번, 캐릭터가 먼저 말 거는 건 하루 6번 그대로라 구글 무료 한도를 금방 다 쓰지 않아요.</p>' +
@@ -1038,7 +1038,7 @@
         // 내 키: 구글에 바로 확인(모델 목록) → 서버에 저장. 이 기기에는 안 남김
         $('#keyGo').onclick = async function () {
             var k = $('#keyIn').value.trim(), b = this;
-            if (!/^[A-Za-z0-9_-]{20,200}$/.test(k)) return toast('키 모양이 아니에요. AI Studio 에서 복사한 키를 그대로 붙여 넣어 주세요', 2600);
+            if (!/^[A-Za-z0-9._-]{20,300}$/.test(k)) return toast('키 모양이 아니에요. AI Studio 에서 복사한 키를 그대로 붙여 넣어 주세요', 2600);
             b.disabled = true; b.textContent = '확인 중…';
             var list = null;
             try {

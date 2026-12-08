@@ -143,9 +143,9 @@ def all_keys():
         # 붙여 넣다 섞인 줄바꿈 · 공백 · 따옴표 정리, 한 칸에 여러 개 넣었으면 나눠서 씀
         for v in re.split(r'[\s,;]+', (os.environ.get(k) or '').replace('"', '').replace("'", '')):
             v = re.sub(r'^GEMINI_API_KEY\w*=', '', v.strip())
-            if re.fullmatch(r'[A-Za-z0-9_-]{20,200}', v) and v not in out:
+            if re.fullmatch(r'[A-Za-z0-9._-]{20,300}', v) and v not in out:
                 out.append(v)
-    g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v)]   # 구글 키 모양(AIza + 35자)이 있으면 그것만
+    g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v) or re.fullmatch(r'AQ\.[A-Za-z0-9._-]{20,300}', v)]   # 구글 키 모양(AIza… · 새 모양 AQ.…)이 있으면 그것만
     v = vertex_cred()
     VTX['all'] = ([v] if v else []) + (g or out)
     return VTX['all']
@@ -162,7 +162,7 @@ def key_shapes():
             res.append(f'{k}: JSON')
             continue
         toks = [v for v in re.split(r'[\s,;]+', raw) if v]
-        res.append(f"{k}: 조각 {len(toks)}개 [" + ', '.join(f"{len(v)}자{' AIza' if v.startswith('AIza') else ''}" for v in toks[:6]) + ']')
+        res.append(f"{k}: 조각 {len(toks)}개 [" + ', '.join(f"{len(v)}자{' AIza' if v.startswith('AIza') else ' AQ.' if v.startswith('AQ.') else ''}" for v in toks[:6]) + ']')
     return ' / '.join(res) or '없음'
 
 
