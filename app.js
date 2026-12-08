@@ -187,22 +187,17 @@
         if (folSt === st && folC) return folC;
         var out = [], seen = {}, add = function (a, b, s) { var k = a + '>' + b; if (a === b || seen[k]) return; seen[k] = 1; out.push({ follower: a, followee: b, status: s }); };
         (st.follows || []).forEach(function (f) { add(f.follower, f.followee, f.status); });
-        var grp = {};
-        Object.keys(acc).forEach(function (id) { var a = acc[id], g = a.mine ? 'me' : a.fid + '|' + tagOf(a); if (a.mine || a.fid) (grp[g] = grp[g] || []).push(id); });
-        Object.keys(grp).forEach(function (g) { var l = grp[g]; l.forEach(function (x) { l.forEach(function (y) { add(x, y, 'ok'); }); }); });
-        (st.follows || []).forEach(function (f) { var b = acc[f.followee]; if (f.status === 'ok' && b && isChar(b)) add(f.followee, f.follower, 'ok'); });
         folSt = st; folC = out; return out;
     }
     function mineId(x) { var a = acc[x]; return !!(a && a.mine); }
     function uniq(l, k) { var seen = {}; return l.filter(function (f) { if (seen[f[k]]) return false; seen[f[k]] = 1; return true; }); }
-    function followers(id) {
-        var me = mineId(id);
-        return uniq(fol().filter(function (f) { return f.status === 'ok' && (f.followee === id || (me && mineId(f.followee) && !mineId(f.follower))); }), 'follower');
+    function followers(id) { return uniq(fol().filter(function (f) { return f.status === 'ok' && f.followee === id; }), 'follower'); }
+    function following(id) { return uniq(fol().filter(function (f) { return f.status === 'ok' && f.follower === id; }), 'followee'); }
+    function fcount(id, i) {       // 팔로워(0) · 팔로잉(1) 수: 서버 숫자 (t · cotalk 과 똑같음). 옛 서버면 아는 만큼
+        var c = st && st.fc && st.fc[id];
+        return Array.isArray(c) ? +c[i] || 0 : (i ? following(id) : followers(id)).length;
     }
-    function following(id) {
-        var me = mineId(id);
-        return uniq(fol().filter(function (f) { return f.status === 'ok' && (f.follower === id || (me && mineId(f.follower) && !mineId(f.followee))); }), 'followee');
-    }
+    var flCache = {};
     function relOf(id) {        // 나(내 계정 전부) → 그 계정: 하나라도 팔로우 중이면 팔로잉
         if (!cur()) return '';
         var l = fol().filter(function (x) { return mineId(x.follower) && x.followee === id; });
@@ -659,11 +654,12 @@
             stack.length ? hb('back', 'data-back="1"', '뒤로') : '', me ? hb('gear', 'data-go="set"', '설정') : '');
         var btns = me
             ? (ownZu(a) ? '<button type="button" class="pill" data-edit="' + esc(id) + '">프로필 편집</button>' : '<button type="button" class="pill" disabled>프로필은 ' + esc(siteName(a)) + ' 에서 바꿔요</button>') +
-              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button><button type="button" class="pill" data-ask="1">게시물 부탁</button>' : '')
+              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button><button type="button" class="pill" data-ask="1">게시물 부탁</button>' : '') +
+              (cur() && id !== cur().id ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '')
             : '<button type="button" class="pill' + (r ? '' : ' pri') + '" data-follow="' + esc(id) + '">' + (r === 'ok' ? '팔로잉' : r === 'pending' ? '요청됨' : (a.seesme && !a.see ? '맞팔로우 하기' : '팔로우')) + '</button>' +
               ((a.see || a.seesme) ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '');
         var links = String(a.links || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 3);
-        m.innerHTML = '<div class="prof"><div class="card pr-card"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + (lockd && !ps.length ? '-' : ps.length) + '</b>게시물</span><button type="button" data-fl="fol"><b>' + followers(id).length + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + following(id).length + '</b>팔로잉</button></div></div>' +
+        m.innerHTML = '<div class="prof"><div class="card pr-card"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + (lockd && !ps.length ? '-' : ps.length) + '</b>게시물</span><button type="button" data-fl="fol"><b>' + fcount(id, 0) + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + fcount(id, 1) + '</b>팔로잉</button></div></div>' +
             '<div class="pr-info"><b>' + esc(a.name || a.handle) + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + rich(a.bio) + '</p>' : '') +
             links.map(function (l) { var u = l.split(/\s+/).pop(); return '<a href="' + esc(/^https?:/.test(u) ? u : 'https://' + u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https?:\/\//, '')) + '</a>'; }).join('') +
             '</div><div class="pr-btn">' + btns + '</div></div>' +
@@ -690,8 +686,19 @@
     function renderFollowList(m) {
         var a = acc[view.id] || {}, ing = view.k === 'ing';
         top(esc(a.handle || ''), hb('back', 'data-back="1"', '뒤로'));
-        var l = (ing ? following(view.id).map(function (f) { return f.followee; }) : followers(view.id).map(function (f) { return f.follower; }));
-        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉' : '팔로워') + '</p>' + (l.length ? '<div class="lst">' + l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">아직 없어요</p>');
+        var ck = view.id + '|' + view.k, got = flCache[ck];
+        if (!got) {                                // 서버에서 전체 목록 (내가 모르는 사람까지)
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zz_fl', { aid: view.id, w: ing ? 'ing' : 'fol' }).then(function (r) {
+                (r || []).forEach(function (x) { if (!acc[x.id]) acc[x.id] = { id: x.id, fid: x.mine ? '' : x.fid, mine: !!x.mine, ckey: x.ckey, handle: x.handle, name: x.name, photo: x.photo, site: x.site }; });
+                flCache[ck] = { l: (r || []).map(function (x) { return x.id; }) };
+            }).catch(function (e) {
+                flCache[ck] = { l: (ing ? following(view.id).map(function (f) { return f.followee; }) : followers(view.id).map(function (f) { return f.follower; })), err: e && e.status === 400 ? '비공개 계정이에요. 서로 팔로우하면 볼 수 있어요' : '' };
+            }).then(function () { if (view.p === 'fl' && view.id + '|' + view.k === ck) render(); setTimeout(function () { delete flCache[ck]; }, 30000); });
+            return;
+        }
+        var l = got.l;
+        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉 ' : '팔로워 ') + l.length + '</p>' + (got.err ? '<p class="empty">' + esc(got.err) + '</p>' : '') + (l.length ? '<div class="lst">' + l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">아직 없어요</p>');
         bindCommon();
     }
     function renderEdit(m) {
@@ -1160,7 +1167,8 @@
         $('#dmNew').onclick = dmPick;
     }
     function dmPick() {
-        var can = Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see || p.seesme; }).sort(function (a, b) { return a.handle < b.handle ? -1 : 1; });
+        var cu = (cur() || {}).id, own = myAccs().filter(function (a) { return a.id !== cu; });     // 내 다른 계정 · 내 캐릭터에게도 보낼 수 있음
+        var can = own.concat(Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see || p.seesme; }).sort(function (a, b) { return a.handle < b.handle ? -1 : 1; }));
         sheet('새 메시지', '<div class="sbar">' + ic('search') + '<input id="dpQ" placeholder="검색" autocapitalize="off"></div><div id="dpL" class="lst"></div>');
         var found = [], T = 0;
         var draw = function () {
@@ -1168,7 +1176,7 @@
             var l = can.filter(function (p) { return !q || String(p.handle).indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; });
             var ids = {}; l.forEach(function (p) { ids[p.id] = 1; });
             var more = found.filter(function (p) { return !p.mine && !ids[p.id]; });
-            $('#dpL').innerHTML = l.map(function (p) { return '<button type="button" class="li" data-dp="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (isChar(p) ? ' · 캐릭터' : '') + '</small></span></button>'; }).join('') +
+            $('#dpL').innerHTML = l.map(function (p) { return '<button type="button" class="li" data-dp="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (p.mine ? (isChar(p) ? ' · 내 캐릭터' : ' · 내 계정') : isChar(p) ? ' · 캐릭터' : '') + '</small></span></button>'; }).join('') +
                 more.map(function (p) { return '<button type="button" class="li" data-dpf="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + (p.see ? esc(p.name || '') : '팔로우가 수락되면 메시지를 보낼 수 있어요') + '</small></span></button>'; }).join('') ||
                 '<p class="empty">' + (q ? '못 찾았어요' : '서로 팔로우하는 사이에서 메시지를 보낼 수 있어요') + '</p>';
             paintImgs($('#dpL'));
