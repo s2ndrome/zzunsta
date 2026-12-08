@@ -1,0 +1,917 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>SQL 복사</title><meta name="robots" content="noindex">
+<style>
+:root{--bg:#fff;--fg:#0c1014;--sub:#737373;--line:#dbdbdb;--btn:#0095f6}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f5;--sub:#a8a8a8;--line:#262626}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,system-ui,sans-serif}
+.w{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:4px 0 6px}p{color:var(--sub);margin:0 0 12px;font-size:13px}
+button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--btn);color:#fff;font-size:16px;font-weight:600}
+button.ok{background:#1fa34a}
+textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px;background:transparent;color:var(--fg);font:11px/1.4 ui-monospace,Menlo,monospace}
+</style></head><body><div class="w">
+<h1>Supabase SQL</h1>
+<p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
+<button id="cp">SQL 전체 복사</button>
+<textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
+-- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
+-- 보는 규칙: 내가 그 사람(어느 계정이든)을 팔로우해서 수락받았으면 그 사람 계정들(본인 + 캐릭터) 게시물이 보임. 디엠은 한쪽이라도 수락된 사이끼리.
+-- 앱은 로그인해서 zz_* 함수로, 캐릭터(ai.py)는 로그인 대신 캐릭터 키로 bot_* 함수로 (자기 주인 계정으로만, 주인이 볼 수 있는 것만).
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- ---------------------------------------------------------------- 연동: 로그인 방법이 달라도(깃허브 · 카카오 · 이메일) 한 사람으로
+-- alt 로 로그인하면 main 으로 취급. 연동 코드로 묶음 (zz_link_code → 다른 앱에서 zz_link_use)
+create table if not exists public.owner_links (
+  alt uuid primary key references auth.users(id) on delete cascade,
+  main uuid not null references auth.users(id) on delete cascade,
+  at timestamptz not null default now()
+);
+alter table public.owner_links enable row level security;
+create or replace function public._me() returns uuid
+language sql stable security definer set search_path = public as $$
+  select coalesce((select main from owner_links where alt = auth.uid()), auth.uid())
+$$;
+
+-- ---------------------------------------------------------------- 표
+create table if not exists public.accounts (          -- 계정: 본인(ckey=&#x27;me&#x27;) + 캐릭터들
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  ckey text not null default &#x27;me&#x27; check (ckey ~ &#x27;^[A-Za-z0-9_-]{1,40}$&#x27;),
+  handle text not null unique check (handle ~ &#x27;^[a-z0-9._가-힣]{1,30}$&#x27;),
+  name text not null default &#x27;&#x27; check (char_length(name) &lt;= 40),
+  bio text not null default &#x27;&#x27; check (char_length(bio) &lt;= 300),
+  category text not null default &#x27;&#x27; check (char_length(category) &lt;= 40),
+  links text not null default &#x27;&#x27; check (char_length(links) &lt;= 500),
+  photo uuid,
+  site text not null default &#x27;&#x27; check (char_length(site) &lt;= 200),
+  created_at timestamptz not null default now(),
+  unique (owner, ckey)
+);
+
+create table if not exists public.follows (
+  follower uuid not null references public.accounts(id) on delete cascade,
+  followee uuid not null references public.accounts(id) on delete cascade,
+  status text not null default &#x27;pending&#x27; check (status in (&#x27;pending&#x27;, &#x27;ok&#x27;)),
+  created_at timestamptz not null default now(),
+  primary key (follower, followee),
+  check (follower &lt;&gt; followee)
+);
+create index if not exists follows_followee on public.follows (followee);
+
+create table if not exists public.images (            -- 사진 (JPEG base64). 프로필 사진은 public
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  data text not null check (octet_length(data) &lt;= 1500000),
+  public boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  text text not null default &#x27;&#x27; check (char_length(text) &lt;= 2200),
+  photo uuid references public.images(id) on delete set null,
+  photo_desc text not null default &#x27;&#x27; check (char_length(photo_desc) &lt;= 300),
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_owner_at on public.posts (owner, created_at desc);
+
+create table if not exists public.likes (
+  post uuid not null references public.posts(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (post, account)
+);
+
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  post uuid not null references public.posts(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  reply_to uuid references public.comments(id) on delete set null,
+  text text not null check (char_length(text) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_post on public.comments (post, created_at);
+
+create table if not exists public.bot_keys (          -- 캐릭터 키 (해시만 저장. 원래 키는 각자 GitHub Secret FEED_BOT_KEY)
+  owner uuid primary key references auth.users(id) on delete cascade,
+  hash text not null
+);
+
+-- ---------------------------------------------------------------- 도우미
+create or replace function public.acc_owner(a uuid) returns uuid
+language sql stable security definer set search_path = public as $$ select owner from accounts where id = a $$;
+
+create or replace function public.post_owner(p uuid) returns uuid
+language sql stable security definer set search_path = public as $$ select owner from posts where id = p $$;
+
+-- viewer 가 o 의 게시물을 볼 수 있나: 본인이거나, o 의 어느 계정을 팔로우해서 수락받았거나
+create or replace function public.can_see(viewer uuid, o uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select viewer = o or exists (
+    select 1 from follows f join accounts a on a.id = f.follower join accounts b on b.id = f.followee
+    where a.owner = viewer and b.owner = o and f.status = &#x27;ok&#x27;)
+$$;
+
+-- 비공개 계정: 그 계정 글은 서로 맞팔(양쪽 다 수락)인 사람만
+alter table public.accounts add column if not exists private boolean not null default false;
+create or replace function public.post_vis(viewer uuid, pid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select p.owner = viewer or (can_see(viewer, p.owner) and (not a.private or can_see(p.owner, viewer)))
+    from posts p join accounts a on a.id = p.account where p.id = pid), false)
+$$;
+
+-- ---------------------------------------------------------------- 접근 규칙 (RLS)
+alter table public.accounts enable row level security;
+alter table public.follows enable row level security;
+alter table public.images enable row level security;
+alter table public.posts enable row level security;
+alter table public.likes enable row level security;
+alter table public.comments enable row level security;
+alter table public.bot_keys enable row level security;
+
+drop policy if exists acc_read on public.accounts;
+create policy acc_read on public.accounts for select to authenticated using (true);           -- 아이디 검색용 (이름 · 아이디 · 소개만)
+drop policy if exists acc_ins on public.accounts;
+create policy acc_ins on public.accounts for insert to authenticated with check (owner = _me());
+drop policy if exists acc_upd on public.accounts;
+create policy acc_upd on public.accounts for update to authenticated using (owner = _me()) with check (owner = _me());
+drop policy if exists acc_del on public.accounts;
+create policy acc_del on public.accounts for delete to authenticated using (owner = _me());
+
+drop policy if exists fol_read on public.follows;
+create policy fol_read on public.follows for select to authenticated using (
+  acc_owner(follower) = _me() or acc_owner(followee) = _me()
+  or can_see(_me(), acc_owner(follower)) or can_see(_me(), acc_owner(followee)));
+drop policy if exists fol_ins on public.follows;
+create policy fol_ins on public.follows for insert to authenticated with check (
+  acc_owner(follower) = _me() and (status = &#x27;pending&#x27; or acc_owner(followee) = _me()));   -- 내 계정끼리는 바로 맞팔
+drop policy if exists fol_upd on public.follows;
+create policy fol_upd on public.follows for update to authenticated using (acc_owner(followee) = _me()) with check (acc_owner(followee) = _me());   -- 수락
+drop policy if exists fol_del on public.follows;
+create policy fol_del on public.follows for delete to authenticated using (acc_owner(follower) = _me() or acc_owner(followee) = _me());
+
+drop policy if exists img_read on public.images;
+create policy img_read on public.images for select to authenticated using (public or can_see(_me(), owner));
+drop policy if exists img_ins on public.images;
+create policy img_ins on public.images for insert to authenticated with check (owner = _me());
+drop policy if exists img_del on public.images;
+create policy img_del on public.images for delete to authenticated using (owner = _me());
+
+drop policy if exists post_read on public.posts;
+create policy post_read on public.posts for select to authenticated using (post_vis(_me(), id));
+drop policy if exists post_ins on public.posts;
+create policy post_ins on public.posts for insert to authenticated with check (owner = _me() and acc_owner(account) = _me());
+drop policy if exists post_upd on public.posts;
+create policy post_upd on public.posts for update to authenticated using (owner = _me()) with check (owner = _me());
+drop policy if exists post_del on public.posts;
+create policy post_del on public.posts for delete to authenticated using (owner = _me());
+
+drop policy if exists like_read on public.likes;
+create policy like_read on public.likes for select to authenticated using (post_vis(_me(), post));
+drop policy if exists like_ins on public.likes;
+create policy like_ins on public.likes for insert to authenticated with check (
+  owner = _me() and acc_owner(account) = _me() and post_vis(_me(), post));
+drop policy if exists like_del on public.likes;
+create policy like_del on public.likes for delete to authenticated using (owner = _me());
+
+drop policy if exists cm_read on public.comments;
+create policy cm_read on public.comments for select to authenticated using (post_vis(_me(), post));
+drop policy if exists cm_ins on public.comments;
+create policy cm_ins on public.comments for insert to authenticated with check (
+  owner = _me() and acc_owner(account) = _me() and post_vis(_me(), post));
+drop policy if exists cm_del on public.comments;
+create policy cm_del on public.comments for delete to authenticated using (owner = _me() or post_owner(post) = _me());   -- 내 글의 댓글은 지울 수 있음
+
+-- ---------------------------------------------------------------- v2: 앱 · 캐릭터가 같은 함수로 읽고 씀 (local id 로 두 번 올려도 한 번만)
+alter table public.posts add column if not exists lid text;
+alter table public.comments add column if not exists lid text;
+create unique index if not exists posts_lid on public.posts (owner, lid);
+create unique index if not exists comments_lid on public.comments (owner, lid);
+
+create table if not exists public.dms (               -- 디엠: 계정 ↔ 계정 (유저 · 캐릭터 상관없이)
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null references auth.users(id) on delete cascade,   -- 보낸 계정의 주인
+  from_acc uuid not null references public.accounts(id) on delete cascade,
+  to_acc uuid not null references public.accounts(id) on delete cascade,
+  text text not null default &#x27;&#x27; check (char_length(text) &lt;= 2000),
+  image uuid references public.images(id) on delete set null,
+  bot boolean not null default false,                 -- 캐릭터(ai)가 보낸 것
+  lid text,
+  created_at timestamptz not null default now(),
+  check (from_acc &lt;&gt; to_acc)
+);
+create index if not exists dms_to on public.dms (to_acc, created_at);
+create index if not exists dms_from on public.dms (from_acc, created_at);
+create unique index if not exists dms_lid on public.dms (owner, lid);
+alter table public.dms enable row level security;      -- 직접 접근 없음 (아래 함수로만)
+create table if not exists public.dm_reads (           -- 디엠 읽음 (내 계정 me 가 other 와의 대화를 at 까지 읽음) — zzunsta · t · cotalk · 기기 모두 같이
+  me uuid not null references public.accounts(id) on delete cascade,
+  other uuid not null references public.accounts(id) on delete cascade,
+  at timestamptz not null,
+  primary key (me, other)
+);
+alter table public.dm_reads enable row level security;
+
+create table if not exists public.bot_keys2 (
+  hash text primary key,
+  owner uuid not null references auth.users(id) on delete cascade,
+  site text not null default &#x27;&#x27; check (site ~ &#x27;^[a-z0-9]{0,12}$&#x27;),
+  unique (owner, site)
+);
+alter table public.bot_keys2 enable row level security;
+drop function if exists public.set_bot_key(text);
+create or replace function public.set_bot_key(h text, site text default &#x27;&#x27;) returns void
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if _me() is null or h !~ &#x27;^[0-9a-f]{64}$&#x27; then raise exception &#x27;bad&#x27;; end if;
+  insert into bot_keys2 (hash, owner, site) values (h, _me(), set_bot_key.site) on conflict (owner, site) do update set hash = excluded.hash;
+end $$;
+create or replace function public.bot_owner(k text) returns uuid
+language sql stable security definer set search_path = public, extensions as $$
+  select owner from bot_keys2 where hash = encode(extensions.digest(k, &#x27;sha256&#x27;), &#x27;hex&#x27;)
+$$;
+
+create or replace function public.hexid(u uuid) returns text language sql immutable as $$ select replace(u::text, &#x27;-&#x27;, &#x27;&#x27;) $$;
+
+create or replace function public._ts(v text) returns timestamptz
+language plpgsql stable as $$
+begin
+  if v is null or v = &#x27;&#x27; then return now(); end if;
+  return least(v::timestamptz, now() + interval &#x27;5 minutes&#x27;);
+exception when others then return now();
+end $$;
+
+-- o 와 상관있는 다른 사람들: 서로 볼 수 있거나 요청이 오간 사람
+create or replace function public._rel(o uuid) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select distinct x from (
+    select b.owner x from follows f join accounts a on a.id = f.follower join accounts b on b.id = f.followee where a.owner = o
+    union select a.owner from follows f join accounts a on a.id = f.follower join accounts b on b.id = f.followee where b.owner = o
+    union select b.owner from dms d join accounts a on a.id = d.from_acc join accounts b on b.id = d.to_acc where a.owner = o
+    union select a.owner from dms d join accounts a on a.id = d.from_acc join accounts b on b.id = d.to_acc where b.owner = o
+  ) q where x &lt;&gt; o
+$$;
+
+create or replace function public._state(o uuid, since timestamptz) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r uuid[]; acc_ids uuid[]; res jsonb;
+begin
+  select coalesce(array_agg(x), &#x27;{}&#x27;) into r from _rel(o) x;
+  select coalesce(array_agg(id), &#x27;{}&#x27;) into acc_ids from accounts where owner = o;
+  with fol as (
+    select f.follower, f.followee, f.status, f.created_at from follows f
+    where acc_owner(f.follower) = any(r || o) or acc_owner(f.followee) = any(r || o)
+    order by f.created_at desc limit 1500),
+  dm as (
+    select d.id, d.from_acc, d.to_acc, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
+    where d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids)
+    order by d.created_at desc limit 400),
+  ps as (
+    select p.* from posts p where post_vis(o, p.id)
+      and (p.created_at &gt; since or exists (select 1 from comments c where c.post = p.id and c.created_at &gt; since))
+    order by p.created_at desc limit 150),
+  ppl as (
+    select a.* from accounts a where a.owner &lt;&gt; o and (a.owner = any(r)
+      or a.id in (select follower from fol union select followee from fol union select from_acc from dm union select to_acc from dm
+                  union select c.account from comments c where c.post in (select id from ps) union select l.account from likes l where l.post in (select id from ps))))
+  select jsonb_build_object(
+    &#x27;me&#x27;, hexid(o),
+    &#x27;accounts&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, a.id, &#x27;ckey&#x27;, a.ckey, &#x27;handle&#x27;, a.handle, &#x27;name&#x27;, a.name, &#x27;bio&#x27;, a.bio,
+                  &#x27;category&#x27;, a.category, &#x27;links&#x27;, a.links, &#x27;photo&#x27;, a.photo, &#x27;site&#x27;, a.site, &#x27;private&#x27;, a.private)), &#x27;[]&#x27;) from accounts a where a.owner = o),
+    &#x27;people&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, a.id, &#x27;fid&#x27;, hexid(a.owner), &#x27;ckey&#x27;, a.ckey, &#x27;handle&#x27;, a.handle, &#x27;name&#x27;, a.name,
+                  &#x27;bio&#x27;, a.bio, &#x27;category&#x27;, a.category, &#x27;links&#x27;, a.links, &#x27;photo&#x27;, a.photo, &#x27;site&#x27;, a.site, &#x27;private&#x27;, a.private,
+                  &#x27;see&#x27;, can_see(o, a.owner), &#x27;seesme&#x27;, can_see(a.owner, o))), &#x27;[]&#x27;) from ppl a),
+    &#x27;follows&#x27;, (select coalesce(jsonb_agg(to_jsonb(f)), &#x27;[]&#x27;) from fol f),
+    &#x27;posts&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, p.id, &#x27;fid&#x27;, hexid(p.owner), &#x27;mine&#x27;, p.owner = o, &#x27;lid&#x27;, p.lid, &#x27;account&#x27;, p.account,
+                  &#x27;text&#x27;, p.text, &#x27;tr&#x27;, p.tr, &#x27;photo&#x27;, p.photo, &#x27;photo_desc&#x27;, p.photo_desc, &#x27;at&#x27;, p.created_at,
+                  &#x27;comments&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, c.id, &#x27;lid&#x27;, c.lid, &#x27;fid&#x27;, hexid(c.owner), &#x27;mine&#x27;, c.owner = o, &#x27;account&#x27;, c.account,
+                                 &#x27;reply_to&#x27;, c.reply_to, &#x27;text&#x27;, c.text, &#x27;tr&#x27;, c.tr, &#x27;at&#x27;, c.created_at) order by c.created_at), &#x27;[]&#x27;) from comments c where c.post = p.id),
+                  &#x27;likes&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;account&#x27;, l.account, &#x27;fid&#x27;, hexid(l.owner), &#x27;mine&#x27;, l.owner = o)), &#x27;[]&#x27;) from likes l where l.post = p.id))
+                  order by p.created_at), &#x27;[]&#x27;) from ps p),
+    &#x27;my&#x27;, jsonb_build_object(
+      &#x27;posts&#x27;, (select coalesce(jsonb_agg(p.lid), &#x27;[]&#x27;) from posts p where p.owner = o and p.lid is not null and p.created_at &gt; now() - interval &#x27;120 days&#x27;),
+      &#x27;nophoto&#x27;, (select coalesce(jsonb_agg(p.lid), &#x27;[]&#x27;) from posts p where p.owner = o and p.lid is not null and p.photo is null and p.created_at &gt; now() - interval &#x27;120 days&#x27;),
+      &#x27;comments&#x27;, (select coalesce(jsonb_agg(c.lid), &#x27;[]&#x27;) from comments c where c.owner = o and c.lid is not null and c.created_at &gt; now() - interval &#x27;120 days&#x27;),
+      &#x27;likes&#x27;, (select coalesce(jsonb_agg(jsonb_build_array(case when p.owner = o then coalesce(p.lid, p.id::text) else p.id::text end, a.ckey, p.owner = o)), &#x27;[]&#x27;) from likes l join posts p on p.id = l.post join accounts a on a.id = l.account
+                where l.owner = o and l.created_at &gt; now() - interval &#x27;120 days&#x27;),
+      &#x27;dms&#x27;, (select coalesce(jsonb_agg(d.lid), &#x27;[]&#x27;) from dms d where d.owner = o and d.lid is not null and d.created_at &gt; now() - interval &#x27;30 days&#x27;)),
+    &#x27;dms&#x27;, (select coalesce(jsonb_agg(to_jsonb(d) order by d.created_at), &#x27;[]&#x27;) from dm d),
+    &#x27;dm_reads&#x27;, (select coalesce(jsonb_object_agg(r.me::text || &#x27;:&#x27; || r.other::text, r.at), &#x27;{}&#x27;) from dm_reads r where r.me = any(acc_ids))
+  ) into res;
+  return res;
+end $$;
+
+create or replace function public._post_id(o uuid, a jsonb) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare v uuid;
+begin
+  if coalesce(a-&gt;&gt;&#x27;post&#x27;, &#x27;&#x27;) ~ &#x27;^[0-9a-f-]{36}$&#x27; then return (a-&gt;&gt;&#x27;post&#x27;)::uuid; end if;
+  select id into v from posts where owner = o and lid = coalesce(a-&gt;&gt;&#x27;post_lid&#x27;, a-&gt;&gt;&#x27;post&#x27;); return v;
+end $$;
+
+-- 답글이 가리키는 댓글이 아직 서버에 없을 때를 위해 원래 값(lid)을 남겨 둠 → 그 댓글이 올라오면 이어 줌
+alter table public.comments add column if not exists reply_lid text;
+create or replace function public._cm_id(o uuid, v text) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare x uuid;
+begin
+  if coalesce(v, &#x27;&#x27;) = &#x27;&#x27; then return null; end if;
+  if v ~ &#x27;^[0-9a-f-]{36}$&#x27; then select id into x from comments where id = v::uuid; if x is not null then return x; end if; end if;
+  select id into x from comments where owner = o and lid = v;
+  if x is null then select id into x from comments where lid = v order by created_at limit 1; end if;   -- 친구 댓글에 단 답글
+  return x;
+end $$;
+
+create or replace function public._img(o uuid, data text, pub boolean) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v uuid;
+begin
+  if coalesce(data, &#x27;&#x27;) = &#x27;&#x27; then return null; end if;
+  insert into images (owner, data, public) values (o, data, pub) returning id into v; return v;
+end $$;
+
+-- 번역: 외국어로 쓴 글 · 댓글 · 디엠 밑에 보일 한국어 (없으면 빈칸)
+alter table public.posts add column if not exists tr text not null default &#x27;&#x27;;
+alter table public.comments add column if not exists tr text not null default &#x27;&#x27;;
+alter table public.dms add column if not exists tr text not null default &#x27;&#x27;;
+
+-- 하는 일 목록: [{t, ckey, ...}] → 결과 목록 (id 또는 오류 글자)
+create or replace function public._act(o uuid, acts jsonb, bot boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := &#x27;[]&#x27;; tow uuid;
+begin
+  if o is null then raise exception &#x27;login&#x27;; end if;
+  if jsonb_typeof(acts) &lt;&gt; &#x27;array&#x27; or jsonb_array_length(acts) &gt; 200 then raise exception &#x27;bad acts&#x27;; end if;
+  for a in select * from jsonb_array_elements(acts) loop
+    begin
+      t := a-&gt;&gt;&#x27;t&#x27;; nid := null;
+      if bot and t not in (&#x27;post&#x27;, &#x27;post_img&#x27;, &#x27;comment&#x27;, &#x27;like&#x27;, &#x27;dm&#x27;) then raise exception &#x27;not for bot&#x27;; end if;
+      if t = &#x27;acc&#x27; then
+        -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개만
+        if (a-&gt;&gt;&#x27;ckey&#x27;) like &#x27;zu-%&#x27; and (a-&gt;&gt;&#x27;ckey&#x27;) not in (&#x27;zu-me&#x27;, &#x27;zu-ai&#x27;) then raise exception &#x27;zu one each&#x27;; end if;
+        insert into accounts (owner, ckey, handle, name, bio, category, links, site, private)
+        values (o, a-&gt;&gt;&#x27;ckey&#x27;, lower(a-&gt;&gt;&#x27;handle&#x27;), coalesce(a-&gt;&gt;&#x27;name&#x27;, &#x27;&#x27;), coalesce(a-&gt;&gt;&#x27;bio&#x27;, &#x27;&#x27;), coalesce(a-&gt;&gt;&#x27;category&#x27;, &#x27;&#x27;), coalesce(a-&gt;&gt;&#x27;links&#x27;, &#x27;&#x27;), coalesce(a-&gt;&gt;&#x27;site&#x27;, &#x27;&#x27;),
+                coalesce((a-&gt;&gt;&#x27;private&#x27;)::boolean, false))
+        on conflict (owner, ckey) do update set handle = excluded.handle, name = excluded.name, bio = excluded.bio, category = excluded.category,
+          private = case when a ? &#x27;private&#x27; then excluded.private else accounts.private end,
+          links = excluded.links, site = case when excluded.site = &#x27;&#x27; then accounts.site else excluded.site end
+        returning id into nid;
+        if a ? &#x27;photo_data&#x27; then
+          select photo into old from accounts where id = nid;
+          img := _img(o, a-&gt;&gt;&#x27;photo_data&#x27;, true);
+          update accounts set photo = img where id = nid;
+          if old is not null then delete from images where id = old and owner = o; end if;
+        end if;
+        res := res || jsonb_build_array(nid); continue;
+      elsif t = &#x27;acc_del&#x27; then
+        delete from accounts where owner = o and ckey = a-&gt;&gt;&#x27;ckey&#x27;; res := res || jsonb_build_array(&#x27;ok&#x27;); continue;
+      end if;
+      select id into acc from accounts where owner = o and ckey = coalesce(a-&gt;&gt;&#x27;ckey&#x27;, &#x27;me&#x27;);
+      if acc is null and t not in (&#x27;del_post&#x27;, &#x27;del_comment&#x27;, &#x27;accept&#x27;, &#x27;decline&#x27;, &#x27;del_dm&#x27;, &#x27;dm_read&#x27;) then raise exception &#x27;no account&#x27;; end if;
+      if t = &#x27;post&#x27; then
+        select id into nid from posts where owner = o and lid = a-&gt;&gt;&#x27;lid&#x27;;
+        if nid is null then
+          img := _img(o, a-&gt;&gt;&#x27;image&#x27;, false);
+          insert into posts (owner, account, text, photo, photo_desc, created_at, lid, tr)
+          values (o, acc, coalesce(a-&gt;&gt;&#x27;text&#x27;, &#x27;&#x27;), img, left(coalesce(a-&gt;&gt;&#x27;photo_desc&#x27;, &#x27;&#x27;), 300), _ts(a-&gt;&gt;&#x27;at&#x27;), a-&gt;&gt;&#x27;lid&#x27;, left(coalesce(a-&gt;&gt;&#x27;tr&#x27;, &#x27;&#x27;), 3000)) returning id into nid;
+        end if;
+      elsif t = &#x27;post_img&#x27; then      -- 사진 없이 올라간 내 게시물에 사진 붙이기 (이미 있으면 그대로)
+        select id into nid from posts where owner = o and lid = a-&gt;&gt;&#x27;lid&#x27; and photo is null;
+        if nid is not null and coalesce(a-&gt;&gt;&#x27;image&#x27;, &#x27;&#x27;) &lt;&gt; &#x27;&#x27; then
+          img := _img(o, a-&gt;&gt;&#x27;image&#x27;, false);
+          update posts set photo = img where id = nid;
+        end if;
+      elsif t = &#x27;edit&#x27; then
+        update posts set text = coalesce(a-&gt;&gt;&#x27;text&#x27;, &#x27;&#x27;), tr = left(coalesce(a-&gt;&gt;&#x27;tr&#x27;, &#x27;&#x27;), 3000) where owner = o and (lid = a-&gt;&gt;&#x27;lid&#x27; or id::text = a-&gt;&gt;&#x27;lid&#x27;) returning id into nid;
+      elsif t = &#x27;del_post&#x27; then
+        delete from posts where owner = o and (lid = a-&gt;&gt;&#x27;lid&#x27; or id::text = a-&gt;&gt;&#x27;lid&#x27;) returning id into nid;
+      elsif t in (&#x27;comment&#x27;, &#x27;like&#x27;, &#x27;unlike&#x27;) then
+        pid := _post_id(o, a);
+        if pid is null or not post_vis(o, pid) then raise exception &#x27;cannot see&#x27;; end if;
+        if t = &#x27;comment&#x27; then
+          select id into nid from comments where owner = o and lid = a-&gt;&gt;&#x27;lid&#x27;;
+          if nid is null then                                -- 같은 계정이 같은 글에 같은 말을 3분 안에 또 → 새로 안 만듦 (두 번 눌림 · 두 번 보냄)
+            select id into nid from comments where post = pid and account = acc and text = left(a-&gt;&gt;&#x27;text&#x27;, 1000)
+              and abs(extract(epoch from created_at - _ts(a-&gt;&gt;&#x27;at&#x27;))) &lt; 180 order by created_at limit 1;
+          end if;
+          if nid is null then
+            insert into comments (post, account, owner, reply_to, text, created_at, lid, tr, reply_lid)
+            values (pid, acc, o, _cm_id(o, a-&gt;&gt;&#x27;reply_to&#x27;), left(a-&gt;&gt;&#x27;text&#x27;, 1000), _ts(a-&gt;&gt;&#x27;at&#x27;), a-&gt;&gt;&#x27;lid&#x27;, left(coalesce(a-&gt;&gt;&#x27;tr&#x27;, &#x27;&#x27;), 3000), nullif(a-&gt;&gt;&#x27;reply_to&#x27;, &#x27;&#x27;)) returning id into nid;
+          elsif coalesce(a-&gt;&gt;&#x27;reply_to&#x27;, &#x27;&#x27;) &lt;&gt; &#x27;&#x27; then     -- 이미 있는 답글: 끊긴 답글 연결만 다시
+            update comments set reply_lid = coalesce(reply_lid, a-&gt;&gt;&#x27;reply_to&#x27;), reply_to = coalesce(reply_to, _cm_id(o, a-&gt;&gt;&#x27;reply_to&#x27;)) where id = nid;
+          end if;
+          if coalesce(a-&gt;&gt;&#x27;lid&#x27;, &#x27;&#x27;) &lt;&gt; &#x27;&#x27; then              -- 이 댓글을 기다리던 답글들 이어 주기
+            update comments set reply_to = nid where post = pid and reply_to is null and reply_lid = a-&gt;&gt;&#x27;lid&#x27; and id &lt;&gt; nid;
+          end if;
+        elsif t = &#x27;like&#x27; then
+          insert into likes (post, account, owner, created_at) values (pid, acc, o, _ts(a-&gt;&gt;&#x27;at&#x27;)) on conflict do nothing; nid := pid;
+        else
+          delete from likes where post = pid and account = acc; nid := pid;
+        end if;
+      elsif t = &#x27;del_comment&#x27; then
+        delete from comments where (owner = o or post_owner(post) = o) and id = _cm_id(o, a-&gt;&gt;&#x27;lid&#x27;) returning id into nid;
+      elsif t = &#x27;follow&#x27; then
+        tgt := (a-&gt;&gt;&#x27;to&#x27;)::uuid; tow := acc_owner(tgt);
+        if tow is null then raise exception &#x27;no such account&#x27;; end if;
+        insert into follows (follower, followee, status) values (acc, tgt, case when tow = o or can_see(o, tow) then &#x27;ok&#x27; else &#x27;pending&#x27; end)
+        on conflict (follower, followee) do nothing;
+        nid := tgt;
+      elsif t = &#x27;unfollow&#x27; then
+        delete from follows where followee = (a-&gt;&gt;&#x27;to&#x27;)::uuid and follower in (select id from accounts where owner = o)
+          and (a-&gt;&gt;&#x27;ckey&#x27; is null or follower = acc);
+        nid := (a-&gt;&gt;&#x27;to&#x27;)::uuid;
+      elsif t = &#x27;accept&#x27; then          -- 요청 수락 = 서로 팔로우 (내 계정 → 상대 계정도 바로 ok)
+        tgt := (a-&gt;&gt;&#x27;from&#x27;)::uuid;
+        update follows set status = &#x27;ok&#x27; where follower = tgt and followee in (select id from accounts where owner = o) returning followee into acc;
+        if acc is null then raise exception &#x27;no request&#x27;; end if;
+        insert into follows (follower, followee, status) values (acc, tgt, &#x27;ok&#x27;) on conflict (follower, followee) do update set status = &#x27;ok&#x27;;
+        nid := tgt;
+      elsif t = &#x27;decline&#x27; then
+        delete from follows where follower = (a-&gt;&gt;&#x27;from&#x27;)::uuid and followee in (select id from accounts where owner = o) and status = &#x27;pending&#x27;;
+        nid := (a-&gt;&gt;&#x27;from&#x27;)::uuid;
+      elsif t = &#x27;dm&#x27; then
+        tgt := (a-&gt;&gt;&#x27;to&#x27;)::uuid; tow := acc_owner(tgt);
+        if tow is null or not (tow = o or can_see(o, tow) or can_see(tow, o)) then raise exception &#x27;cannot dm&#x27;; end if;
+        select id into nid from dms where owner = o and lid = a-&gt;&gt;&#x27;lid&#x27;;
+        if nid is null then
+          img := _img(o, a-&gt;&gt;&#x27;image&#x27;, false);
+          insert into dms (owner, from_acc, to_acc, text, image, bot, lid, created_at, tr)
+          values (o, acc, tgt, left(coalesce(a-&gt;&gt;&#x27;text&#x27;, &#x27;&#x27;), 2000), img, bot, a-&gt;&gt;&#x27;lid&#x27;, _ts(a-&gt;&gt;&#x27;at&#x27;), left(coalesce(a-&gt;&gt;&#x27;tr&#x27;, &#x27;&#x27;), 3000)) returning id into nid;
+        end if;
+      elsif t = &#x27;dm_read&#x27; then        -- 디엠 읽음 표시 (내 계정만)
+        insert into dm_reads (me, other, at) select x.id, (a-&gt;&gt;&#x27;to&#x27;)::uuid, _ts(a-&gt;&gt;&#x27;at&#x27;) from accounts x where x.id = (a-&gt;&gt;&#x27;me&#x27;)::uuid and x.owner = o
+        on conflict (me, other) do update set at = greatest(dm_reads.at, excluded.at) returning me into nid;
+      elsif t = &#x27;del_dm&#x27; then
+        delete from dms where owner = o and (id::text = a-&gt;&gt;&#x27;lid&#x27; or lid = a-&gt;&gt;&#x27;lid&#x27;) returning id into nid;
+      else
+        raise exception &#x27;unknown&#x27;;
+      end if;
+      res := res || jsonb_build_array(nid);
+    exception when others then
+      res := res || jsonb_build_array(jsonb_build_object(&#x27;error&#x27;, case when sqlerrm like &#x27;%accounts_handle_key%&#x27; then &#x27;handle taken&#x27; else sqlerrm end));
+    end;
+  end loop;
+  return res;
+end $$;
+
+-- 사진: 볼 수 있는 것만 (공개 프로필 사진 · 내 것 · 나를 수락한 사람 것 · 나에게 온 디엠 사진)
+create or replace function public._imgs(o uuid, ids uuid[]) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(i.id, i.data), &#x27;{}&#x27;) from images i
+  where i.id = any(ids[1:30]) and (i.public or i.owner = o or can_see(o, i.owner)
+    or exists (select 1 from dms d join accounts a on a.id = d.to_acc where d.image = i.id and a.owner = o))
+$$;
+
+-- 로그인한 사람용
+create or replace function public.zz_state(since timestamptz default null) returns jsonb
+language sql stable security definer set search_path = public as $$ select _state(_me(), coalesce(since, now() - interval &#x27;30 days&#x27;)) $$;
+create or replace function public.zz_act(acts jsonb) returns jsonb
+language sql security definer set search_path = public as $$ select _act(_me(), acts, false) $$;
+create or replace function public.zz_img(ids uuid[]) returns jsonb
+language sql stable security definer set search_path = public as $$ select _imgs(_me(), ids) $$;
+create or replace function public.zz_search(q text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, a.id, &#x27;fid&#x27;, hexid(a.owner), &#x27;ckey&#x27;, a.ckey, &#x27;handle&#x27;, a.handle, &#x27;name&#x27;, a.name, &#x27;bio&#x27;, a.bio, &#x27;photo&#x27;, a.photo, &#x27;private&#x27;, a.private,
+    &#x27;mine&#x27;, a.owner = _me(), &#x27;see&#x27;, can_see(_me(), a.owner))), &#x27;[]&#x27;)
+  from (select * from accounts where _me() is not null and length(trim(q)) &gt; 0
+        and (handle like lower(trim(q)) || &#x27;%&#x27; or name ilike &#x27;%&#x27; || trim(q) || &#x27;%&#x27;) order by (handle = lower(trim(q))) desc, handle limit 20) a
+$$;
+
+-- 캐릭터용 (키로)
+create or replace function public.bot_state(k text, since timestamptz default now() - interval &#x27;2 days&#x27;) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception &#x27;bad key&#x27;; end if;
+  return _state(o, since);
+end $$;
+create or replace function public.bot_act(k text, acts jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception &#x27;bad key&#x27;; end if;
+  return _act(o, acts, true);
+end $$;
+create or replace function public.bot_img(k text, ids uuid[]) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception &#x27;bad key&#x27;; end if;
+  return _imgs(o, ids);
+end $$;
+
+revoke all on function public._rel(uuid), public._state(uuid, timestamptz), public._act(uuid, jsonb, boolean), public._imgs(uuid, uuid[]),
+  public._post_id(uuid, jsonb), public._cm_id(uuid, text), public._img(uuid, text, boolean), public.bot_owner(text) from public, anon, authenticated;
+revoke all on function public.zz_state(timestamptz), public.zz_act(jsonb), public.zz_img(uuid[]), public.zz_search(text) from public, anon;
+grant execute on function public.zz_state(timestamptz), public.zz_act(jsonb), public.zz_img(uuid[]), public.zz_search(text) to authenticated;
+revoke all on function public.bot_state(text, timestamptz), public.bot_act(text, jsonb), public.bot_img(text, uuid[]) from public;
+grant execute on function public.bot_state(text, timestamptz), public.bot_act(text, jsonb), public.bot_img(text, uuid[]) to anon, authenticated;
+revoke all on function public.set_bot_key(text, text) from public, anon;
+grant execute on function public.set_bot_key(text, text) to authenticated;
+-- ---------------------------------------------------------------- zzunsta 캐릭터 AI
+-- 운영자 키(GitHub Secret)로 도는 일꾼이 사람마다 하루 한도 안에서 답장 · 댓글 답글 · 게시물을 함
+-- 관리자 (제보함 · 공용 세계관). 아무도 없을 때 처음 한 사람만 스스로 등록할 수 있음
+create table if not exists public.zu_admins (uid uuid primary key references auth.users(id) on delete cascade);
+alter table public.zu_admins enable row level security;
+-- 공용 세계관: 관리자만 씀 · 캐릭터 주인이 &#x27;쓰기&#x27;를 켜면 캐릭터가 이 세계관 안에서 움직임
+create table if not exists public.zu_world (
+  id int primary key default 1 check (id = 1),
+  text text not null default &#x27;&#x27; check (char_length(text) &lt;= 20000),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_world enable row level security;
+create table if not exists public.zu_worlds (            -- 공용 세계관 여러 개 (관리자만 만들고 고침)
+  id bigserial primary key,
+  name text not null check (char_length(name) between 1 and 40),
+  text text not null default &#x27;&#x27; check (char_length(text) &lt;= 20000),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_worlds enable row level security;
+insert into public.zu_worlds (name, text) select &#x27;기본 세계관&#x27;, w.text from public.zu_world w
+  where length(w.text) &gt; 0 and not exists (select 1 from public.zu_worlds);
+
+create table if not exists public.zu_chars (
+  account uuid primary key references public.accounts(id) on delete cascade,
+  owner uuid not null references auth.users(id) on delete cascade,
+  persona text not null default &#x27;&#x27; check (char_length(persona) &lt;= 4000),
+  auto_post boolean not null default true,
+  auto_reply boolean not null default true,
+  auto_img boolean not null default false,
+  use_world boolean not null default false,
+  last_post timestamptz,
+  seen timestamptz not null default now(),          -- 여기까지 온 디엠 · 댓글은 봤음
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_chars enable row level security;
+alter table public.zu_chars add column if not exists use_world boolean not null default false;
+alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
+alter table public.zu_chars add column if not exists look text not null default &#x27;&#x27; check (char_length(look) &lt;= 2000);   -- AI 사진용 고정 외형
+alter table public.zu_chars add column if not exists relations text not null default &#x27;&#x27; check (char_length(relations) &lt;= 3000);   -- 다른 계정과의 관계 (@아이디)
+alter table public.zu_chars add column if not exists model text not null default &#x27;&#x27; check (char_length(model) &lt;= 80);           -- 내 키로 쓸 글 모델
+alter table public.zu_chars add column if not exists img_model text not null default &#x27;&#x27; check (char_length(img_model) &lt;= 80);   -- 내 키로 쓸 사진 모델
+-- 지금 게시물 부탁하기: 다음 일꾼 차례에 바로 올림 (한도 안에서)
+alter table public.zu_chars add column if not exists ask_at timestamptz;
+alter table public.zu_chars add column if not exists ask_post text not null default &#x27;&#x27; check (char_length(ask_post) &lt;= 300);
+alter table public.zu_chars add column if not exists ask_img boolean not null default false;
+alter table public.zu_chars add column if not exists look_refs uuid[] not null default &#x27;{}&#x27;;   -- 외형 참고 사진 (최대 3장, images.id)
+alter table public.zu_chars add column if not exists ask_res text not null default &#x27;&#x27;;
+alter table public.zu_chars add column if not exists ask_done timestamptz;
+
+-- 내 Google AI 키: 저장만 되고 브라우저로는 절대 다시 안 나감 (일꾼만 읽음)
+create table if not exists public.zu_keys (
+  owner uuid primary key references auth.users(id) on delete cascade,
+  key text not null check (char_length(key) between 20 and 200),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_keys enable row level security;
+revoke all on public.zu_keys from anon, authenticated;
+create or replace function public.zu_key_set(k text) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if _me() is null then raise exception &#x27;login&#x27;; end if;
+  if coalesce(k, &#x27;&#x27;) = &#x27;&#x27; then delete from zu_keys where owner = _me(); return false; end if;
+  if k !~ &#x27;^[A-Za-z0-9_-]{20,200}$&#x27; then raise exception &#x27;bad key&#x27;; end if;
+  insert into zu_keys (owner, key) values (_me(), k) on conflict (owner) do update set key = excluded.key, updated_at = now();
+  return true;
+end $$;
+revoke all on function public.zu_key_set(text) from public, anon;
+grant execute on function public.zu_key_set(text) to authenticated;
+create or replace function public.zu_work_key(o uuid) returns text
+language sql stable security definer set search_path = public as $$ select key from zu_keys where owner = o $$;
+revoke all on function public.zu_work_key(uuid) from public, anon, authenticated;
+grant execute on function public.zu_work_key(uuid) to service_role;
+update public.zu_chars set world_id = (select min(id) from public.zu_worlds) where use_world and world_id is null;
+alter table public.zu_chars add column if not exists lang text not null default &#x27;ko&#x27; check (char_length(lang) &lt;= 8);   -- 캐릭터가 쓰는 말 (ko 가 아니면 한국어 번역도 같이)
+create table if not exists public.zu_usage (
+  owner uuid not null references auth.users(id) on delete cascade,
+  day date not null,
+  kind text not null,
+  n int not null default 0,
+  primary key (owner, day, kind)
+);
+alter table public.zu_usage enable row level security;
+create table if not exists public.zu_limits (kind text primary key, n int not null);
+alter table public.zu_limits enable row level security;
+-- reply 는 대화(상대)마다 하루 n 번 (kind = &#x27;reply:&lt;상대 계정&gt;&#x27;)
+insert into public.zu_limits values (&#x27;reply&#x27;, 10), (&#x27;comment&#x27;, 20), (&#x27;post&#x27;, 3), (&#x27;img&#x27;, 5) on conflict (kind) do update set n = excluded.n;
+
+create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone &#x27;Asia/Seoul&#x27;)::date $$;
+
+-- 내 캐릭터(zu-ai) 설정 보기 · 바꾸기 (로그인한 사람)
+create or replace function public.zu_char_get() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(&#x27;account&#x27;, a.id, &#x27;persona&#x27;, coalesce(c.persona, &#x27;&#x27;), &#x27;auto_post&#x27;, coalesce(c.auto_post, true),
+    &#x27;auto_reply&#x27;, coalesce(c.auto_reply, true), &#x27;auto_img&#x27;, coalesce(c.auto_img, false), &#x27;world_id&#x27;, c.world_id, &#x27;lang&#x27;, coalesce(c.lang, &#x27;ko&#x27;), &#x27;look&#x27;, coalesce(c.look, &#x27;&#x27;),
+    &#x27;relations&#x27;, coalesce(c.relations, &#x27;&#x27;), &#x27;model&#x27;, coalesce(c.model, &#x27;&#x27;), &#x27;img_model&#x27;, coalesce(c.img_model, &#x27;&#x27;),
+    &#x27;has_key&#x27;, exists(select 1 from zu_keys k where k.owner = _me()),
+    &#x27;ask_at&#x27;, c.ask_at, &#x27;ask_post&#x27;, coalesce(c.ask_post, &#x27;&#x27;), &#x27;ask_img&#x27;, coalesce(c.ask_img, false), &#x27;ask_res&#x27;, coalesce(c.ask_res, &#x27;&#x27;), &#x27;ask_done&#x27;, c.ask_done,
+    &#x27;look_refs&#x27;, to_jsonb(coalesce(c.look_refs, &#x27;{}&#x27;)),
+    &#x27;worlds&#x27;, (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, w.id, &#x27;name&#x27;, w.name) order by w.id), &#x27;[]&#x27;) from zu_worlds w),
+    &#x27;usage&#x27;, (select coalesce(jsonb_object_agg(x.kind, x.n), &#x27;{}&#x27;) from (select split_part(u.kind, &#x27;:&#x27;, 1) kind, sum(u.n)::int n from zu_usage u
+               where u.owner = _me() and u.day = _zu_day() group by 1) x),
+    &#x27;limits&#x27;, (select coalesce(jsonb_object_agg(l.kind, l.n), &#x27;{}&#x27;) from zu_limits l))
+  from accounts a left join zu_chars c on c.account = a.id
+  where a.owner = _me() and a.ckey = &#x27;zu-ai&#x27;
+$$;
+create or replace function public.zu_char_set(v jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare a uuid; old uuid[]; nr uuid[]; x jsonb;
+begin
+  select id into a from accounts where owner = _me() and ckey = &#x27;zu-ai&#x27;;
+  if a is null then raise exception &#x27;no char&#x27;; end if;
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model)
+  values (a, _me(), left(coalesce(v-&gt;&gt;&#x27;persona&#x27;, &#x27;&#x27;), 4000), coalesce((v-&gt;&gt;&#x27;auto_post&#x27;)::boolean, true),
+          coalesce((v-&gt;&gt;&#x27;auto_reply&#x27;)::boolean, true), coalesce((v-&gt;&gt;&#x27;auto_img&#x27;)::boolean, false),
+          (select id from zu_worlds where id::text = v-&gt;&gt;&#x27;world_id&#x27;), left(coalesce(nullif(v-&gt;&gt;&#x27;lang&#x27;, &#x27;&#x27;), &#x27;ko&#x27;), 8), left(coalesce(v-&gt;&gt;&#x27;look&#x27;, &#x27;&#x27;), 2000),
+          left(coalesce(v-&gt;&gt;&#x27;relations&#x27;, &#x27;&#x27;), 3000), left(coalesce(v-&gt;&gt;&#x27;model&#x27;, &#x27;&#x27;), 80), left(coalesce(v-&gt;&gt;&#x27;img_model&#x27;, &#x27;&#x27;), 80))
+  on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look,
+    relations = excluded.relations, model = excluded.model, img_model = excluded.img_model, updated_at = now();
+  if jsonb_typeof(v-&gt;&#x27;refs&#x27;) = &#x27;array&#x27; then          -- 외형 참고 사진: 남길 것(id) + 새 사진({data}) → 최대 3장, 뺀 사진은 지움
+    select coalesce(look_refs, &#x27;{}&#x27;) into old from zu_chars where account = a;
+    nr := &#x27;{}&#x27;;
+    for x in select * from jsonb_array_elements(v-&gt;&#x27;refs&#x27;) loop
+      exit when coalesce(array_length(nr, 1), 0) &gt;= 3;
+      if jsonb_typeof(x) = &#x27;string&#x27; and (x #&gt;&gt; &#x27;{}&#x27;)::uuid = any(old) then nr := nr || (x #&gt;&gt; &#x27;{}&#x27;)::uuid;
+      elsif jsonb_typeof(x) = &#x27;object&#x27; and coalesce(x-&gt;&gt;&#x27;data&#x27;, &#x27;&#x27;) &lt;&gt; &#x27;&#x27; then nr := nr || _img(_me(), x-&gt;&gt;&#x27;data&#x27;, false);
+      end if;
+    end loop;
+    delete from images where owner = _me() and id = any(old) and not (id = any(nr));
+    update zu_chars set look_refs = nr where account = a;
+  end if;
+end $$;
+-- 지금 게시물 부탁 (note 가 null 이면 부탁 취소)
+create or replace function public.zu_char_ask(note text, img boolean) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare a uuid;
+begin
+  select id into a from accounts where owner = _me() and ckey = &#x27;zu-ai&#x27;;
+  if a is null then raise exception &#x27;no char&#x27;; end if;
+  if note is null then update zu_chars set ask_at = null where account = a; return false; end if;
+  insert into zu_chars (account, owner, ask_at, ask_post, ask_img) values (a, _me(), now(), left(btrim(note), 300), coalesce(img, false))
+  on conflict (account) do update set ask_at = now(), ask_post = excluded.ask_post, ask_img = excluded.ask_img;
+  return true;
+end $$;
+revoke all on function public.zu_char_ask(text, boolean) from public, anon;
+grant execute on function public.zu_char_ask(text, boolean) to authenticated;
+
+-- 일꾼용 (service_role 만)
+create or replace function public.zu_work_list() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(&#x27;account&#x27;, a.id, &#x27;owner&#x27;, a.owner, &#x27;handle&#x27;, a.handle, &#x27;name&#x27;, a.name, &#x27;bio&#x27;, a.bio,
+    &#x27;persona&#x27;, coalesce(c.persona, &#x27;&#x27;), &#x27;auto_post&#x27;, coalesce(c.auto_post, true), &#x27;auto_reply&#x27;, coalesce(c.auto_reply, true),
+    &#x27;auto_img&#x27;, coalesce(c.auto_img, false), &#x27;world_id&#x27;, c.world_id, &#x27;lang&#x27;, coalesce(c.lang, &#x27;ko&#x27;), &#x27;look&#x27;, coalesce(c.look, &#x27;&#x27;), &#x27;relations&#x27;, coalesce(c.relations, &#x27;&#x27;), &#x27;model&#x27;, coalesce(c.model, &#x27;&#x27;), &#x27;img_model&#x27;, coalesce(c.img_model, &#x27;&#x27;),
+    &#x27;has_key&#x27;, exists(select 1 from zu_keys k where k.owner = a.owner),
+    &#x27;ask_at&#x27;, c.ask_at, &#x27;ask_post&#x27;, coalesce(c.ask_post, &#x27;&#x27;), &#x27;ask_img&#x27;, coalesce(c.ask_img, false), &#x27;look_refs&#x27;, to_jsonb(coalesce(c.look_refs, &#x27;{}&#x27;)), &#x27;last_post&#x27;, c.last_post, &#x27;seen&#x27;, coalesce(c.seen, a.created_at))), &#x27;[]&#x27;)
+  from accounts a left join zu_chars c on c.account = a.id where a.ckey = &#x27;zu-ai&#x27;
+$$;
+create or replace function public.zu_work_imgs(o uuid, ids uuid[]) returns jsonb
+language sql stable security definer set search_path = public as $$ select _imgs(o, ids) $$;
+create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
+language sql stable security definer set search_path = public as $$ select _state(o, since) $$;
+create or replace function public.zu_work_act(o uuid, acts jsonb) returns jsonb
+language sql security definer set search_path = public as $$ select _act(o, acts, true) $$;
+create or replace function public.zu_use(o uuid, k text) returns boolean      -- 한도 안이면 1 늘리고 true
+language plpgsql security definer set search_path = public as $$
+declare lim int; cur int;
+begin
+  select n into lim from zu_limits where kind = split_part(k, &#x27;:&#x27;, 1); if lim is null then return false; end if;
+  if split_part(k, &#x27;:&#x27;, 1) &lt;&gt; &#x27;reply&#x27; and exists(select 1 from zu_keys where owner = o) then lim := 1000000; end if;
+  insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
+  update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n &lt; lim returning n into cur;
+  return cur is not null;
+end $$;
+create or replace function public.zu_unuse(o uuid, k text) returns void        -- 못 한 일(오류 · 안 올라감)은 한도 돌려줌
+language sql security definer set search_path = public as $$
+  update zu_usage set n = greatest(n - 1, 0) where owner = o and day = _zu_day() and kind = k
+$$;
+create or replace function public.zu_work_done(acc uuid, seen timestamptz, posted boolean) returns void
+language sql security definer set search_path = public as $$
+  insert into zu_chars (account, owner, seen, last_post) select a.id, a.owner, seen, case when posted then now() end from accounts a where a.id = acc
+  on conflict (account) do update set seen = greatest(zu_chars.seen, excluded.seen),
+    last_post = case when posted then now() else zu_chars.last_post end
+$$;
+create or replace function public.zu_work_ask_done(acc uuid, res text) returns void
+language sql security definer set search_path = public as $$
+  update zu_chars set ask_at = null, ask_res = left(coalesce(res, &#x27;&#x27;), 20), ask_done = now() where account = acc
+$$;
+revoke all on function public.zu_work_ask_done(uuid, text) from public, anon, authenticated;
+grant execute on function public.zu_work_ask_done(uuid, text) to service_role;
+revoke all on function public._zu_day(), public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb), public.zu_work_imgs(uuid, uuid[]),
+  public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb), public.zu_work_imgs(uuid, uuid[]),
+  public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
+revoke all on function public.zu_char_get(), public.zu_char_set(jsonb) from public, anon;
+grant execute on function public.zu_char_get(), public.zu_char_set(jsonb) to authenticated;
+
+-- ---------------------------------------------------------------- 관리자 · 오류 제보 · 공용 세계관
+create or replace function public._is_admin(u uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select u is not null and exists (select 1 from zu_admins where uid = u) $$;
+create or replace function public.zu_admin() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(&#x27;admin&#x27;, _is_admin(_me()), &#x27;none&#x27;, not exists (select 1 from zu_admins))
+$$;
+create or replace function public.zu_admin_claim() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if _me() is null then return false; end if;
+  lock table zu_admins in exclusive mode;
+  if exists (select 1 from zu_admins) then return _is_admin(_me()); end if;
+  insert into zu_admins values (_me()); return true;
+end $$;
+
+create table if not exists public.reports (
+  id bigserial primary key,
+  uid uuid references auth.users(id) on delete set null,
+  site text not null default &#x27;&#x27; check (char_length(site) &lt;= 40),
+  text text not null check (char_length(text) between 1 and 2000),
+  info text not null default &#x27;&#x27; check (char_length(info) &lt;= 300),
+  created_at timestamptz not null default now(),
+  notified boolean not null default false,
+  done boolean not null default false
+);
+alter table public.reports enable row level security;
+-- 제보 보내기: 로그인 안 해도 됨 (스팸 막이: 하루 전체 300개 · 한 사람 한 시간 10개)
+create or replace function public.report_bug(t text, site text default &#x27;&#x27;, info text default &#x27;&#x27;) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if length(trim(coalesce(t, &#x27;&#x27;))) = 0 then raise exception &#x27;empty&#x27;; end if;
+  if (select count(*) from reports where created_at &gt; now() - interval &#x27;1 day&#x27;) &gt;= 300 then raise exception &#x27;busy&#x27;; end if;
+  if _me() is not null and (select count(*) from reports where uid = _me() and created_at &gt; now() - interval &#x27;1 hour&#x27;) &gt;= 10 then raise exception &#x27;many&#x27;; end if;
+  insert into reports (uid, site, text, info) values (_me(), left(coalesce(site, &#x27;&#x27;), 40), left(trim(t), 2000), left(coalesce(info, &#x27;&#x27;), 300));
+  return true;
+end $$;
+create or replace function public.zu_reports() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception &#x27;not admin&#x27;; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, r.id, &#x27;site&#x27;, r.site, &#x27;text&#x27;, r.text, &#x27;info&#x27;, r.info, &#x27;at&#x27;, r.created_at, &#x27;done&#x27;, r.done,
+    &#x27;who&#x27;, (select a.handle from accounts a where a.owner = r.uid order by (a.ckey like &#x27;%-me&#x27;) desc, a.created_at limit 1)) order by r.created_at desc), &#x27;[]&#x27;)
+    from (select * from reports order by created_at desc limit 200) r);
+end $$;
+create or replace function public.zu_report_done(rid bigint, v boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception &#x27;not admin&#x27;; end if;
+  update reports set done = v where id = rid;
+end $$;
+create or replace function public.zu_reports_notify() returns int      -- 알림 보낼 새 제보 수 (보낸 걸로 표시)
+language sql security definer set search_path = public as $$
+  with x as (update reports set notified = true where not notified returning 1) select count(*)::int from x
+$$;
+drop function if exists public.zu_world_get();
+drop function if exists public.zu_world_set(text);
+drop function if exists public.zu_work_world();
+create or replace function public.zu_worlds_get() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception &#x27;not admin&#x27;; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;, w.id, &#x27;name&#x27;, w.name, &#x27;text&#x27;, w.text, &#x27;at&#x27;, w.updated_at,
+    &#x27;used&#x27;, (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), &#x27;[]&#x27;) from zu_worlds w);
+end $$;
+create or replace function public.zu_world_save(wid bigint, nm text, t text) returns bigint
+language plpgsql security definer set search_path = public as $$
+declare r bigint;
+begin
+  if not _is_admin(_me()) then raise exception &#x27;not admin&#x27;; end if;
+  if wid is null then
+    insert into zu_worlds (name, text) values (left(trim(nm), 40), left(coalesce(t, &#x27;&#x27;), 20000)) returning id into r;
+  else
+    update zu_worlds set name = left(trim(nm), 40), text = left(coalesce(t, &#x27;&#x27;), 20000), updated_at = now() where id = wid returning id into r;
+  end if;
+  return r;
+end $$;
+create or replace function public.zu_world_del(wid bigint) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception &#x27;not admin&#x27;; end if;
+  delete from zu_worlds where id = wid;
+end $$;
+create or replace function public.zu_work_worlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(id::text, jsonb_build_object(&#x27;name&#x27;, name, &#x27;text&#x27;, text)), &#x27;{}&#x27;) from zu_worlds
+$$;
+revoke all on function public._is_admin(uuid), public.zu_reports_notify(), public.zu_work_worlds() from public, anon, authenticated;
+grant execute on function public.zu_reports_notify(), public.zu_work_worlds() to service_role;
+revoke all on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) from public, anon;
+grant execute on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) to authenticated;
+revoke all on function public.report_bug(text, text, text) from public;
+grant execute on function public.report_bug(text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------- 실시간 (알림 바로 오게)
+do $$ begin
+  alter publication supabase_realtime add table public.follows, public.comments, public.likes, public.posts;
+exception when others then null; end $$;
+
+-- 이미 두 번 들어간 댓글 정리: 같은 글 · 같은 계정 · 같은 말 · 3분 안 → 먼저 것만 남기고 답글은 그쪽으로
+do $$
+declare r record;
+begin
+  for r in
+    select c2.id as dup, (select c1.id from comments c1 where c1.post = c2.post and c1.account = c2.account and c1.text = c2.text
+                           and (c1.created_at, c1.id) &lt; (c2.created_at, c2.id) and c2.created_at - c1.created_at &lt; interval &#x27;3 minutes&#x27;
+                           order by c1.created_at, c1.id limit 1) as keep
+    from comments c2 order by c2.created_at desc
+  loop
+    if r.keep is not null and exists (select 1 from comments where id = r.dup) then
+      update comments set reply_to = r.keep where reply_to = r.dup;
+      delete from comments where id = r.dup;
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- 연동 (로그인 방법이 달라 따로 생긴 나를 하나로)
+alter table public.accounts alter column owner set default _me();
+alter table public.images alter column owner set default _me();
+alter table public.posts alter column owner set default _me();
+alter table public.likes alter column owner set default _me();
+alter table public.comments alter column owner set default _me();
+create table if not exists public.link_codes (
+  code text primary key,
+  owner uuid not null references auth.users(id) on delete cascade,
+  exp timestamptz not null,
+  tries int not null default 0
+);
+alter table public.link_codes enable row level security;
+create table if not exists public.link_tries (uid uuid not null, at timestamptz not null default now());
+alter table public.link_tries enable row level security;
+
+create or replace function public._merge(a uuid, m uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if a = m then return; end if;
+  update accounts x set ckey = x.ckey || &#x27;_&#x27; || substr(md5(x.id::text), 1, 4)
+    where x.owner = a and exists (select 1 from accounts y where y.owner = m and y.ckey = x.ckey);
+  update accounts set owner = m where owner = a;
+  update posts x set lid = x.lid || &#x27;_&#x27; || substr(md5(x.id::text), 1, 4) where x.owner = a and x.lid is not null and exists (select 1 from posts y where y.owner = m and y.lid = x.lid);
+  update posts set owner = m where owner = a;
+  update comments x set lid = x.lid || &#x27;_&#x27; || substr(md5(x.id::text), 1, 4) where x.owner = a and x.lid is not null and exists (select 1 from comments y where y.owner = m and y.lid = x.lid);
+  update comments set owner = m where owner = a;
+  update dms x set lid = x.lid || &#x27;_&#x27; || substr(md5(x.id::text), 1, 4) where x.owner = a and x.lid is not null and exists (select 1 from dms y where y.owner = m and y.lid = x.lid);
+  update dms set owner = m where owner = a;
+  update likes set owner = m where owner = a;
+  update images set owner = m where owner = a;
+  update zu_chars set owner = m where owner = a;
+  delete from zu_usage where owner = a;
+  if exists (select 1 from zu_keys where owner = m) then delete from zu_keys where owner = a; else update zu_keys set owner = m where owner = a; end if;
+  delete from bot_keys2 x where x.owner = a and exists (select 1 from bot_keys2 y where y.owner = m and y.site = x.site);
+  update bot_keys2 set owner = m where owner = a;
+  if exists (select 1 from bot_keys where owner = m) then delete from bot_keys where owner = a; else update bot_keys set owner = m where owner = a; end if;
+  if exists (select 1 from zu_admins where uid = a) then insert into zu_admins values (m) on conflict do nothing; end if;
+  delete from follows f where acc_owner(f.follower) = m and acc_owner(f.followee) = m and f.status &lt;&gt; &#x27;ok&#x27;;
+  update follows f set status = &#x27;ok&#x27; where acc_owner(f.follower) = m and acc_owner(f.followee) = m;
+  delete from link_codes where owner = a;
+  update owner_links set main = m where main = a;
+  insert into owner_links (alt, main) values (a, m) on conflict (alt) do update set main = excluded.main, at = now();
+end $$;
+
+create or replace function public.zz_link_code() returns text
+language plpgsql security definer set search_path = public as $$
+declare c text;
+begin
+  if auth.uid() is null then raise exception &#x27;login&#x27;; end if;
+  delete from link_codes where exp &lt; now() or owner = _me();
+  c := upper(substr(md5(gen_random_uuid()::text || clock_timestamp()::text), 1, 8));
+  insert into link_codes (code, owner, exp) values (c, _me(), now() + interval &#x27;30 minutes&#x27;);
+  return c;
+end $$;
+
+create or replace function public.zz_link_use(c text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m uuid; a uuid := _me();
+begin
+  if auth.uid() is null then raise exception &#x27;login&#x27;; end if;
+  if (select count(*) from link_tries where uid = auth.uid() and at &gt; now() - interval &#x27;1 hour&#x27;) &gt;= 10 then raise exception &#x27;many&#x27;; end if;
+  insert into link_tries (uid) values (auth.uid());
+  select owner into m from link_codes where code = upper(btrim(coalesce(c, &#x27;&#x27;))) and exp &gt; now();
+  if m is null then raise exception &#x27;bad code&#x27;; end if;
+  m := coalesce((select main from owner_links where alt = m), m);
+  if m = a then return jsonb_build_object(&#x27;ok&#x27;, true, &#x27;same&#x27;, true); end if;
+  perform _merge(a, m);
+  if auth.uid() &lt;&gt; a then perform _merge(auth.uid(), m); end if;
+  return jsonb_build_object(&#x27;ok&#x27;, true);
+end $$;
+
+create or replace function public.zz_link_info() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(&#x27;linked&#x27;, (select count(*) from owner_links where main = _me()) + (case when exists (select 1 from owner_links where alt = auth.uid()) then 1 else 0 end))
+$$;
+
+revoke all on function public._merge(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.zz_link_code(), public.zz_link_use(text), public.zz_link_info() from public, anon;
+grant execute on function public.zz_link_code(), public.zz_link_use(text), public.zz_link_info() to authenticated;
+</textarea>
+</div><script>
+var b=document.getElementById('cp'),t=document.getElementById('sql');
+b.onclick=async function(){var ok=false;try{await navigator.clipboard.writeText(t.value);ok=true}catch(e){}
+if(!ok){t.focus();t.setSelectionRange(0,t.value.length);try{ok=document.execCommand('copy')}catch(e){}}
+b.textContent=ok?'복사했어요 ('+t.value.split('\n').length+'줄)':'칸을 꾹 눌러 전체 선택 → 복사해 주세요';b.className=ok?'ok':'';};
+</script></body></html>
