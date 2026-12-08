@@ -312,6 +312,29 @@
         return ls.join('\n');
     }
     function bondWord(p) { return p == null ? '안 정함 (보통)' : p < 15 ? '거의 모름' : p < 35 ? '아는 사이' : p < 60 ? '친한 편' : p < 85 ? '친함' : '아주 가까움'; }
+    var PRESET_M = [['gemini-4-hydrogen', '하이드로젠'], ['gemini-4-carbon', '카본'], ['gemini-4-neon', '네온'], ['gemini-4-argon', '아르곤'], ['gemini-3.8-flash', '3.8 플래시'], ['claude-opus-5-5', '오푸스 5.5']];
+    function mName(id) { for (var i = 0; i < PRESET_M.length; i++) if (PRESET_M[i][0] === id) return PRESET_M[i][1]; return id; }
+    function numK(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(n); }
+    // 모델 사용 내역 (최근 14일): [{day, model, n, tok}]
+    function mhistHtml(h) {
+        var head = '<p class="grp-h">모델 사용 내역</p>';
+        if (!h.length) return head + '<div class="grp"><div class="row"><span class="rt"><small>아직 기록이 없어요. 캐릭터가 글이나 사진을 만들면 여기 쌓여요 (최근 14일).</small></span></div></div>';
+        var tot = {}, days = {}, order = [];
+        h.forEach(function (r) {
+            var t = tot[r.model] || (tot[r.model] = { n: 0, tok: 0 }); t.n += r.n; t.tok += r.tok || 0;
+            if (!days[r.day]) { days[r.day] = []; order.push(r.day); } days[r.day].push(r);
+        });
+        var sum = Object.keys(tot).sort(function (a, b) { return tot[b].n - tot[a].n; }).map(function (m) {
+            var im = /image/.test(m);
+            return '<div class="row"><span class="rt"><b>' + esc(mName(m)) + '</b><small>' + (im ? '사진 모델' : esc(m)) + '</small></span><small>' + (im ? tot[m].n + '장' : tot[m].n + '번 · ' + numK(tot[m].tok) + ' 토큰') + '</small></div>';
+        }).join('');
+        order.sort().reverse();
+        var per = order.map(function (d) {
+            return '<div class="row mday"><span class="rt"><b>' + esc(d.slice(5).replace('-', '.')) + '</b><small>' + days[d].map(function (r) { return esc(mName(r.model)) + ' ' + r.n + (/image/.test(r.model) ? '장' : '번'); }).join(' · ') + '</small></span></div>';
+        }).join('');
+        return head + '<div class="grp">' + sum + '</div><p class="desc">최근 14일 합계예요. 토큰은 구글이 알려 준 양이고, 사진은 장 수로 세요.</p>' +
+            '<details class="mdet"><summary>날짜별로 보기</summary><div class="grp">' + per + '</div></details>';
+    }
     function mountBonds(box, ta) {
         if (!box || !ta || box.dataset.on) return; box.dataset.on = '1';
         var busy = false, last = null;
@@ -1001,11 +1024,14 @@
             '<p class="desc">본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
                 '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10). 디엠은 상대마다 하루 10번, 캐릭터가 먼저 말 거는 건 하루 6번 그대로라 구글 무료 한도를 금방 다 쓰지 않아요.</p>' +
             (charCfg.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
-                '<label class="row"><span class="rt"><b>글 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
+                '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
+                '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (m) { return '<button type="button" class="mchip' + ((cv.model || '') === m[0] ? ' on' : '') + '" data-m="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
+                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>오푸스 5.5 는 구글 AI Studio 키로는 못 불러요. 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.</p>' +
                 '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
                 '<datalist id="mList">' + (charCfg.mlist || []).filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
                 '<datalist id="imList">' + (charCfg.mlist || []).filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
                 '<p class="desc">' + ((charCfg.mlist || []).length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '키를 다시 등록하면 쓸 수 있는 모델 목록을 불러와요. 모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash).') + '</p>' : '') +
+            mhistHtml(charCfg.mhist || []) +
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('spont', '먼저 말 걸기 (다른 캐릭터한테)') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         if (!refsDraft || refsDraft.acc !== a.id) refsDraft = { acc: a.id, l: (charCfg.look_refs || []).map(function (id) { return { id: id }; }) };
@@ -1024,6 +1050,11 @@
             drawRefs();
         };
         mountBonds($('#chBonds'), $('#chRel'));
+        if ($('#chMc')) {
+            var mSync = function () { var v = $('#chM').value.trim(); $$('#chMc .mchip').forEach(function (b) { b.classList.toggle('on', b.dataset.m === v); }); $('#chMn').hidden = !/^claude/.test(v); };
+            $$('#chMc .mchip').forEach(function (b) { b.onclick = function () { $('#chM').value = b.dataset.m; $('#chM').dispatchEvent(new Event('input')); }; });
+            $('#chM').addEventListener('input', mSync);
+        }
         var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chM: 'model', chIM: 'img_model' };
         var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
         Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });

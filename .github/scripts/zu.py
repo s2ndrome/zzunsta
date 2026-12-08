@@ -53,11 +53,22 @@ def ts(v):
         return now()
 
 
-USE = {'keys': None, 'models': None, 'img': None}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
+USE = {'keys': None, 'models': None, 'img': None, 'owner': None}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
 
 
 def models():
-    return USE['models'] or MODELS
+    # claude-* 는 구글 키로 못 부름 → 빼고 기본 모델로
+    return [m for m in (USE['models'] or MODELS) if not m.startswith('claude')] or MODELS
+
+
+def muse(model, tok=0):
+    """모델 사용 내역 (주인별 · 날짜별 · 모델별 횟수와 토큰 수). 실패해도 일은 계속"""
+    if not USE.get('owner'):
+        return
+    try:
+        rpc('zu_muse', {'o': USE['owner'], 'm': model[:80], 't': int(tok or 0)})
+    except Exception:
+        pass
 
 
 def img_models():
@@ -235,6 +246,7 @@ def gemini(system, prompt):
                 parts = ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []
                 t = ''.join(p.get('text', '') for p in parts if not p.get('thought'))
                 if t.strip():
+                    muse(model, (data.get('usageMetadata') or {}).get('totalTokenCount'))
                     return t
                 err('빈 답')
                 break
@@ -297,6 +309,7 @@ def gemini_img(desc, look='', person=True, refs=()):
                 for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
                     d = p.get('inlineData') or p.get('inline_data')
                     if d and d.get('data'):
+                        muse(model, (data.get('usageMetadata') or {}).get('totalTokenCount'))
                         return jpeg(base64.b64decode(d['data']))
                 err('그림 없음')
                 break
@@ -775,7 +788,7 @@ def main(quiet=False):
             break
         if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
             continue
-        USE.update(keys=None, models=None, img=None)
+        USE.update(keys=None, models=None, img=None, owner=c['owner'])
         if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
             try:
                 k = rpc('zu_work_key', {'o': c['owner']})

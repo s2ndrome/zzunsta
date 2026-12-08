@@ -404,3 +404,12 @@ html, body { font-size: 13px; }
 .bond.unset input[type=range] { opacity: .45; }
 #chBonds { padding: 0 16px 8px; }
 .pf-org, #psO { width: 100%; }
+
+/* 모델 고르기 · 사용 내역 */
+.mchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 12px; }
+.mchip { border: 1px solid var(--line, #ddd); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.mchip.on { background: var(--fg, #111); color: var(--bg, #fff); border-color: var(--fg, #111); }
+.mnote { margin-top: 0; }
+.mdet { margin: 0 0 12px; }
+.mdet summary { cursor: pointer; padding: 6px 16px; font-size: 13px; opacity: .75; }
+.mday .rt small { white-space: normal; }
