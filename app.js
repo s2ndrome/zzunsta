@@ -718,23 +718,26 @@
             return;
         }
         if (charCfg.ask_at && !charCfg._fresh) { charCfg._fresh = 1; rpc('zu_char_get', {}).then(function (r) { if (r) { charCfg = Object.assign(charCfg, r); } setTimeout(function () { if (charCfg) charCfg._fresh = 0; }, 30000); var el = view.p === 'char' && r && !r.ask_at && $('.page > .ask-st'); if (el) el.outerHTML = askState(); }).catch(function () {}); }
+        var dk = 'zu_chdraft:' + a.id, dr = {};   // 저장 전 고친 내용 (다른 화면 · 다른 앱 다녀와도 안 날아가게)
+        try { dr = JSON.parse(localStorage.getItem(dk) || '{}') || {}; } catch (e) { dr = {}; }
+        var cv = Object.assign({}, charCfg, dr);
         var u = charCfg.usage || {}, lim = charCfg.limits || {};
         var sw = function (id, t, sub, on) { return '<label class="row"><span class="rt"><b>' + t + '</b><small>' + sub + '</small></span><input type="checkbox" class="sw" id="' + id + '"' + (on ? ' checked' : '') + '></label>'; };
         var us = function (k, t) { return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b></span><small>' + (u[k] || 0) + ' / ' + lim[k] + '</small></div>' : ''; };
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">지금 게시물</p><div class="grp"><button type="button" class="row" data-ask="1"><span class="rt"><b>게시물 부탁하기</b><small>무엇을 올릴지 적어 두면 다음 차례에 올라와요</small></span></button></div>' + askState() +
-            '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(charCfg.persona || '') + '</textarea></label></div>' +
-            '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(charCfg.look || '') + '</textarea></label></div>' +
+            '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(cv.persona || '') + '</textarea></label></div>' +
+            '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(cv.look || '') + '</textarea></label></div>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
-            '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(charCfg.relations || '') + '</textarea></label></div>' +
+            '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(cv.relations || '') + '</textarea></label></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
-            '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', charCfg.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', charCfg.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', charCfg.auto_img) +
+            '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
 '</div>' +
             '<p class="grp-h">언어</p><div class="grp"><label class="row"><span class="rt"><b>캐릭터가 쓰는 말</b><small>한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요</small></span>' +
-                '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((charCfg.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
+                '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((cv.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
             ((charCfg.worlds || []).length ? '<p class="grp-h">공용 세계관</p><div class="grp"><label class="row"><span class="rt"><b>세계관</b><small>고르면 그 세계관 안에서 움직여요</small></span>' +
-                '<select class="sel" id="chW"><option value="">안 씀</option>' + charCfg.worlds.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === String(charCfg.world_id) ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
+                '<select class="sel" id="chW"><option value="">안 씀</option>' + charCfg.worlds.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === String(cv.world_id) ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
             '<p class="grp-h">내 AI 키 (선택)</p><div class="grp">' +
                 '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (charCfg.has_key ? '등록됨 · 내 키와 내가 고른 모델로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (charCfg.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
                 '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (charCfg.has_key ? '새 키로 바꾸기' : 'AIza… 로 시작하는 키 붙여 넣기') + '"></label>' +
@@ -742,18 +745,21 @@
             '<p class="desc">본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
                 '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 게시물 · 댓글 · 사진 하루 한도가 없어져요 (디엠은 상대마다 하루 10번 그대로).</p>' +
             (charCfg.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
-                '<label class="row"><span class="rt"><b>글 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(charCfg.model || '') + '"></label>' +
-                '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(charCfg.img_model || '') + '"></label>' +
+                '<label class="row"><span class="rt"><b>글 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
+                '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
                 '<datalist id="mList">' + (charCfg.mlist || []).filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
                 '<datalist id="imList">' + (charCfg.mlist || []).filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
                 '<p class="desc">' + ((charCfg.mlist || []).length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '키를 다시 등록하면 쓸 수 있는 모델 목록을 불러와요. 모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash).') + '</p>' : '') +
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
+        var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chM: 'model', chIM: 'img_model' };
+        var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
+        Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });
         $('#chGo').onclick = async function () {
             var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000), relations: $('#chRel').value.trim().slice(0, 3000),
                 model: $('#chM') ? $('#chM').value.trim().slice(0, 80) : (charCfg.model || ''), img_model: $('#chIM') ? $('#chIM').value.trim().slice(0, 80) : (charCfg.img_model || '') };
             this.disabled = true;
-            try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); toast('저장했어요'); goBack(); }
+            try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
         };
         // 내 키: 구글에 바로 확인(모델 목록) → 서버에 저장. 이 기기에는 안 남김
