@@ -364,6 +364,8 @@
         };
         box.innerHTML = '<label class="row"><span class="rt"><b>소개 공유하기</b><small id="psStat"></small></span><input type="checkbox" class="sw" id="psS"' + (d.share ? ' checked' : '') + '></label>' +
             '<div class="pf-2"><label class="fld"><span>이름</span><input id="psN" maxlength="40" value="' + esc(d.name || '') + '" placeholder="세계관 안에서의 이름"></label><label class="fld"><span>나이</span><input id="psA" maxlength="20" value="' + esc(d.age || '') + '" placeholder="예: 24"></label></div>' +
+            '<label class="fld"><span>소속</span><select id="psO">' + ['<option value="">없음</option>'].concat((d.orgs || []).concat(d.org && (d.orgs || []).indexOf(d.org) < 0 ? [d.org] : []).map(function (o) { return '<option' + (o === d.org ? ' selected' : '') + '>' + esc(o) + '</option>'; })).join('') + '</select></label>' +
+            ((d.orgs || []).length ? '' : '<p class="sub-note">' + (d.world ? '이 세계관에는 아직 소속이 없어요. 관리자가 만들면 고를 수 있어요' : '세계관을 고르면 그 세계관의 소속을 고를 수 있어요') + '</p>') +
             '<label class="fld"><span>소개</span><textarea id="psP" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea></label>' +
             '<label class="fld"><span>호칭 (남을 부르는 말)</span><textarea id="psC" rows="2" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠">' + esc(d.calls || '') + '</textarea></label>' +
             '<div class="ps-act">' + (d.world ? '<button type="button" class="pill sm" id="psL">이 세계관 사람들</button>' : '') + '<button type="button" class="pill sm pri" id="psGo">소개 저장</button></div>';
@@ -376,6 +378,11 @@
             } catch (e) { toast('저장을 못 했어요. 서버 규칙(SQL)을 다시 실행해 주세요', 2800); }
         };
         $('#psGo').onclick = function () { save(); };
+        $('#psO').onchange = async function () {
+            var v = this.value;
+            try { await rpc('zz_prof_org', { ck: ck, og: v }); d.org = v; toast(v ? '소속: ' + v : '소속을 뺐어요'); }
+            catch (e) { this.value = d.org || ''; toast(e.status === 404 ? '서버에 소속 기능이 아직 없어요. SQL 을 새로 복사해 다시 Run 해 주세요' : '소속을 못 바꿨어요', 3000); }
+        };
         $('#psS').onchange = function () { stat(); save(); };
         stat();
         var wsel = $('#chW') || $('#eW');
@@ -384,7 +391,7 @@
             try {
                 var r = await rpc('zz_world_people', { wid: d.world }) || {}, pp = r.people || [];
                 sheet((r.name || '세계관') + ' 사람들', pp.length ? pp.map(function (x) {
-                    return '<div class="ps-p"><b>@' + esc(x.h) + '</b>' + (x.name || x.age ? '<small>' + esc([x.name, x.age ? x.age + '살' : ''].filter(Boolean).join(' · ')) + '</small>' : '') +
+                    return '<div class="ps-p"><b>@' + esc(x.h) + '</b>' + (x.name || x.age || x.org ? '<small>' + esc([x.name, x.age ? x.age + '살' : '', x.org].filter(Boolean).join(' · ')) + '</small>' : '') +
                         (x.prof ? '<p>' + esc(x.prof) + '</p>' : '') + (x.calls ? '<p class="ps-c">호칭: ' + esc(String(x.calls).replace(/\n/g, ' / ')) + '</p>' : '') + '</div>';
                 }).join('') : '<p class="empty">아직 공유한 소개가 없어요</p>');
             } catch (e) { toast('못 불러왔어요', 2000); }
@@ -881,26 +888,39 @@
         $$('[data-wed]', m).forEach(function (b) { b.onclick = function () { go({ p: 'wed', id: b.dataset.wed }); }; });
     }
     function renderWorldEdit(m) {
-        var w = (worlds || []).filter(function (x) { return String(x.id) === String(view.id); })[0] || { id: null, name: '', text: '', rels: '', profs: [] };
+        var w = (worlds || []).filter(function (x) { return String(x.id) === String(view.id); })[0] || { id: null, name: '', text: '', rels: '', profs: [], orgs: [] };
         top(w.id ? '세계관 고치기' : '새 세계관', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="wGo">저장</button>');
         m.innerHTML = '<div class="page"><div class="grp"><label class="fld"><span>이름</span><input id="wN" maxlength="40" value="' + esc(w.name) + '" placeholder="예: 마법 학교"></label>' +
             '<label class="fld"><span>내용</span><textarea id="wT" rows="14" maxlength="20000" placeholder="세계 · 장소 · 규칙 등">' + esc(w.text) + '</textarea></label>' +
             '<label class="fld"><span>관계 · 러브라인</span><textarea id="wR" rows="8" maxlength="10000" placeholder="한 줄에 하나씩&#10;@아이디 - @아이디 : 연인 (사귄 지 1년)&#10;@아이디 → @아이디 : 짝사랑&#10;@아이디 - @아이디 : 소꿉친구, 서로 티격태격">' + esc(w.rels || '') + '</textarea></label>' +
             '<p class="sub-note">이 세계관을 고른 캐릭터들이 서로 누가 어떤 사이인지 알고 디엠 · 댓글을 해요. 자기 아이디가 들어간 줄은 더 중요하게 봐요.</p></div>' +
+            '<p class="grp-h">소속</p><div class="grp"><label class="fld"><span>소속 목록 (관리자만 만들 수 있어요)</span><textarea id="wO" rows="4" maxlength="2000" placeholder="한 줄에 하나씩&#10;뱅가드 1팀&#10;뱅가드 2팀&#10;본부">' + esc((Array.isArray(w.orgs) ? w.orgs : []).join('\n')) + '</textarea></label></div>' +
+            '<p class="sub-note">프로필 · 소개 공유에서 이 목록 중 하나를 고를 수 있어요. 같은 소속끼리는 서로 같은 소속인 걸 알고 대해요.</p>' +
             '<p class="grp-h">프로필 (로어북)</p><div id="wPf"></div><button type="button" class="pill pf-add" id="wPfAdd">' + ic('plus', 'tiny') + '<span>프로필 추가</span></button>' +
             '<p class="sub-note">아이디마다 나이 · 프로필 · 남을 부르는 호칭을 적어 두면, 이 세계관을 쓰는 캐릭터들이 디엠 · 댓글에서 서로를 알아보고 그 호칭으로 불러요. 유저 아이디도 적을 수 있어요.</p>' +
             (w.id ? '<div class="grp"><button type="button" class="row danger" id="wDel"><span class="ri">' + ic('trash') + '</span><span class="rt"><b>이 세계관 지우기</b><small>고른 캐릭터들은 \'안 씀\'이 돼요</small></span></button></div>' : '') + '</div>';
         bindCommon();
         var pfN = 0, pfBox = $('#wPf');
+        var orgList = function () { var seen = {}; return $('#wO').value.split('\n').map(function (x) { return x.trim().slice(0, 40); }).filter(function (x) { var k = x.toLowerCase(); if (!x || seen[k]) return false; seen[k] = 1; return true; }); };
+        var orgFill = function () {
+            var ol = orgList();
+            $$('.pf-org', pfBox).forEach(function (sel) {
+                var v = sel.dataset.v || '';
+                sel.innerHTML = '<option value="">없음</option>' + ol.concat(v && ol.indexOf(v) < 0 ? [v] : []).map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('');
+                sel.onchange = function () { sel.dataset.v = sel.value; };
+            });
+        };
+        $('#wO').addEventListener('input', orgFill);
         var pfAdd = function (x) {
             var i = pfN++, d = document.createElement('div'); d.className = 'grp pf-card';
             d.innerHTML = '<div class="pf-top"><label class="fld"><span>아이디</span><input id="pfH' + i + '" maxlength="31" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@아이디" value="' + esc(x.h ? '@' + String(x.h).replace(/^@/, '') : '') + '"></label>' +
                 '<button type="button" class="pf-x" aria-label="이 프로필 빼기">' + ic('x', 'tiny') + '</button></div>' +
                 '<div class="pf-2"><label class="fld"><span>이름</span><input id="pfN' + i + '" maxlength="40" value="' + esc(x.name || '') + '" placeholder="예: 한서준"></label>' +
                 '<label class="fld"><span>나이</span><input id="pfA' + i + '" maxlength="20" value="' + esc(x.age || '') + '" placeholder="예: 24"></label></div>' +
+                '<label class="fld"><span>소속</span><select class="pf-org" id="pfO' + i + '" data-v="' + esc(x.org || '') + '"></select></label>' +
                 '<label class="fld"><span>프로필</span><textarea id="pfP' + i + '" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치">' + esc(x.prof || '') + '</textarea></label>' +
                 '<label class="fld"><span>호칭 (이 사람이 남을 부르는 말)</span><textarea id="pfC' + i + '" rows="3" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠&#10;@아이디 : 야, 꼬맹이">' + esc(x.calls || '') + '</textarea></label>';
-            pfBox.appendChild(d);
+            pfBox.appendChild(d); orgFill();
             d.querySelector('.pf-x').onclick = function () { if (($('#pfH' + i).value + $('#pfP' + i).value).trim() && !confirm('이 프로필을 뺄까요?')) return; d.remove(); };
             atMention($('#pfC' + i));
             return d;
@@ -910,7 +930,7 @@
         var pfGet = function () {
             return $$('.pf-card', pfBox).map(function (d) {
                 var v = function (k) { var e = d.querySelector('[id^="' + k + '"]'); return e ? e.value.trim() : ''; };
-                return { h: v('pfH').replace(/^@/, '').toLowerCase(), name: v('pfN'), age: v('pfA'), prof: v('pfP'), calls: v('pfC') };
+                return { h: v('pfH').replace(/^@/, '').toLowerCase(), name: v('pfN'), age: v('pfA'), org: v('pfO'), prof: v('pfP'), calls: v('pfC') };
             }).filter(function (x) { return x.h; });
         };
         $('#wGo').onclick = async function () {
@@ -918,7 +938,11 @@
             var pf = pfGet(), bad = pf.filter(function (x) { return !/^[a-z0-9._가-힣]{1,30}$/.test(x.h); })[0];
             if (bad) return toast('@' + bad.h + ' : 아이디가 이상해요', 2200);
             this.disabled = true;
-            try { await rpc('zu_world_save', { wid: w.id, nm: n, t: $('#wT').value, rl: $('#wR').value, pf: pf }); await loadWorlds(); toast('저장했어요'); goBack(); }
+            try {
+                var wid = await rpc('zu_world_save', { wid: w.id, nm: n, t: $('#wT').value, rl: $('#wR').value, pf: pf });
+                try { await rpc('zu_world_orgs', { wid: wid || w.id, og: orgList() }); } catch (e2) { toast('소속 목록은 저장을 못 했어요. SQL 복사 페이지에서 새로 복사해 다시 Run 해 주세요', 3600); }
+                await loadWorlds(); toast('저장했어요'); goBack();
+            }
             catch (e) { this.disabled = false; toast('저장을 못 했어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요', 4000); }
         };
         var d = $('#wDel'); if (d) d.onclick = async function () {

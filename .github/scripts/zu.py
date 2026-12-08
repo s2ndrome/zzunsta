@@ -355,19 +355,23 @@ def mock_text(prompt):
 def prof_block(handle, profs):
     """세계관의 캐릭터 프로필 (로어북): 모두의 프로필 + 내 프로필 · 내가 부르는 호칭 · 남이 나를 부르는 호칭"""
     h = str(handle or '').lower().lstrip('@')
-    rows, me_, called = [], None, []
+    rows, me_, called, orgs, my_org = [], None, [], {}, ''
     for x in (profs or [])[:40]:
         if not isinstance(x, dict):
             continue
         xh = str(x.get('h') or '').strip().lower().lstrip('@')
         if not xh:
             continue
-        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age')) if str(x.get(f) or '').strip())
+        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age'), ('소속', 'org')) if str(x.get(f) or '').strip())
+        og = str(x.get('org') or '').strip()[:40]
+        if og:
+            orgs.setdefault(og, []).append('@' + xh)
         body = str(x.get('prof') or '').strip()[:1500]
         calls = str(x.get('calls') or '').strip()[:800]
         rows.append(head + (('\n  ' + body.replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
         if xh == h:
             me_ = (head, body, calls)
+            my_org = str(x.get('org') or '').strip()[:40]
         else:
             for ln in calls.splitlines():
                 if re.search(r'@' + re.escape(h) + r'(?![a-z0-9._])', ln, re.I):
@@ -377,6 +381,11 @@ def prof_block(handle, profs):
     out = '\n# 이 세계 캐릭터들의 프로필 (디엠 · 댓글에서 이 아이디를 만나면 이 사람인 줄 알고 나이 · 성격 · 호칭에 맞게)\n' + '\n'.join(rows)[:8000]
     if me_:
         out += '\n# 너의 프로필 (가장 중요)\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (이 호칭으로 불러. 쉼표로 여러 개면 그때그때 분위기에 맞게 골라 써)\n' + me_[2] if me_[2] else '')
+    if orgs:                                        # 소속: 같은 소속끼리는 서로 같은 소속인 걸 앎
+        out += '\n# 소속별 사람들\n' + '\n'.join(f'{k}: ' + ', '.join(v) for k, v in orgs.items())[:1500]
+        mates = [m for m in orgs.get(my_org, []) if m != '@' + h]
+        if my_org:
+            out += (f'\n# 너의 소속: {my_org}' + (f" (같은 소속: {', '.join(mates)}. 서로 같은 소속인 걸 알아. 디엠 · 댓글에서 만나면 같은 소속 동료로 대해)" if mates else ' (아직 같은 소속인 사람이 없어)'))
     if called:
         out += '\n# 남들이 너를 부르는 호칭 (쉼표로 여러 개면 그중 아무거나)\n' + '\n'.join(called)[:1000]
     return out
@@ -467,6 +476,9 @@ def bond(c, st, acc_id, wd):
         xh = str(x.get('h') or '').lower().lstrip('@')
         if (xh == me_h and at(h).search(str(x.get('calls') or ''))) or (xh == h and at(me_h).search(str(x.get('calls') or ''))):
             return 30
+    org_of = {str(x.get('h') or '').lower().lstrip('@'): str(x.get('org') or '').strip() for x in (wd or {}).get('profs') or [] if isinstance(x, dict)}
+    if org_of.get(h) and org_of.get(h) == org_of.get(me_h):
+        return 40                                   # 같은 소속 → 서로 아는 동료
     return None
 
 
@@ -567,6 +579,8 @@ def run_char(c, worlds):
             if cm.get('account') != me and ts(cm.get('at')) > seen:
                 newest = max(newest, ts(cm.get('at')))
                 if cm.get('id') not in replied and may_talk(c, st, cm.get('account'), root_of(p, cm)):
+                    if is_char(who(st, cm.get('account'))) and sum(1 for x in p.get('comments') or [] if x.get('account') == me) >= 2:
+                        continue                    # 캐릭터끼리는 한 게시물에서 2번까지만 (끝없이 싸우지 않게)
                     todo.append((p, cm))
     if c.get('auto_reply', True):
         for i, (p, cm) in enumerate(todo):
