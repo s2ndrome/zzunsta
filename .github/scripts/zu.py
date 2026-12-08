@@ -185,6 +185,17 @@ def why(e):
 
 
 # ---------------------------------------------------------------- 서버
+def gopen(req, timeout):
+    """구글 요청: 잠깐 몰려서 429(RESOURCE_EXHAUSTED)면 조금 기다렸다 두 번까지 다시"""
+    for i in range(3):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or i == 2 or time.time() + 20 > DEADLINE:
+                raise
+            time.sleep(8 * (i + 1))
+
+
 def unuse(o, k):
     """못 한 일은 한도 돌려주기 (서버에 zu_unuse 가 없으면 조용히 넘어감)"""
     try:
@@ -216,7 +227,7 @@ def gemini(system, prompt):
         for k in keys():
             req = gapi(k, model, body)
             try:
-                with urllib.request.urlopen(req, timeout=120) as r:
+                with gopen(req, 120) as r:
                     data = json.loads(r.read())
                 parts = ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []
                 t = ''.join(p.get('text', '') for p in parts if not p.get('thought'))
@@ -273,7 +284,7 @@ def gemini_img(desc, look='', person=True):
         for k in keys():
             req = gapi(k, model, body)
             try:
-                with urllib.request.urlopen(req, timeout=180) as r:
+                with gopen(req, 180) as r:
                     data = json.loads(r.read())
                 for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
                     d = p.get('inlineData') or p.get('inline_data')
