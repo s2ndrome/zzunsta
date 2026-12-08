@@ -87,7 +87,20 @@ def all_keys():
             v = re.sub(r'^GEMINI_API_KEY\w*=', '', v.strip())
             if re.fullmatch(r'[A-Za-z0-9_-]{20,200}', v) and v not in out:
                 out.append(v)
-    return out
+    g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v)]   # 구글 키 모양(AIza + 35자)이 있으면 그것만
+    return g or out
+
+
+def key_shapes():
+    """Secret 에 들어 있는 키 모양만 (내용은 안 찍음): 몇 칸 · 길이 · AIza 로 시작하는지"""
+    res = []
+    for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
+        raw = os.environ.get(k) or ''
+        if not raw:
+            continue
+        toks = [v for v in re.split(r'[\s,;]+', raw) if v]
+        res.append(f"{k}: 조각 {len(toks)}개 [" + ', '.join(f"{len(v)}자{' AIza' if v.startswith('AIza') else ''}" for v in toks[:6]) + ']')
+    return ' / '.join(res) or '없음'
 
 
 def gerr(e):
@@ -475,6 +488,8 @@ def main():
             done += 1
         except Exception as e:
             err('캐릭터 ' + type(e).__name__)
+    if any('API_KEY' in k or '키 없음' in k for k in ERR):
+        print('키 모양: ' + key_shapes())
     print(f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
 
 
