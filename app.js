@@ -712,7 +712,7 @@
     }
 
     // ---- 캐릭터 설정 (내 서버 AI 키로 움직임 · 하루 한도는 서버가 정함)
-    var charCfg = null;
+    var charCfg = null, refsDraft = null;
     var LANGS = [['ko', '한국어'], ['en', 'English (영어)'], ['ja', '日本語 (일본어)'], ['zh', '中文 (중국어)'], ['es', 'Español (스페인어)'], ['fr', 'Français (프랑스어)'], ['de', 'Deutsch (독일어)'], ['it', 'Italiano (이탈리아어)']];
     function renderChar(m) {
         var a = myAccs().filter(function (x) { return tagOf(x) === TAG && isChar(x); })[0];
@@ -737,6 +737,8 @@
             '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(cv.persona || '') + '</textarea></label></div>' +
             '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(cv.look || '') + '</textarea></label></div>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
+            '<p class="grp-h">외형 참고 사진 (최대 3장)</p><div class="refs" id="chRefs"></div><input type="file" id="chRefIn" accept="image/*" multiple hidden>' +
+            '<p class="desc">캐릭터가 나오는 사진을 그릴 때 얼굴 · 머리 · 분위기를 이 사진들과 같게 그려요. 저장을 눌러야 올라가요.</p>' +
             '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(cv.relations || '') + '</textarea></label></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
@@ -759,14 +761,30 @@
                 '<p class="desc">' + ((charCfg.mlist || []).length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '키를 다시 등록하면 쓸 수 있는 모델 목록을 불러와요. 모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash).') + '</p>' : '') +
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
+        if (!refsDraft || refsDraft.acc !== a.id) refsDraft = { acc: a.id, l: (charCfg.look_refs || []).map(function (id) { return { id: id }; }) };
+        var drawRefs = function () {
+            var box = $('#chRefs'); if (!box) return;
+            box.innerHTML = refsDraft.l.map(function (r, i) { return '<div class="ref"><img ' + (r.id ? 'data-img="' + esc(r.id) + '"' : 'src="data:image/jpeg;base64,' + r.data + '"') + ' alt=""><button type="button" class="ref-x" data-rx="' + i + '" aria-label="빼기">' + ic('x', 'tiny') + '</button></div>'; }).join('') +
+                (refsDraft.l.length < 3 ? '<button type="button" class="ref add" id="chRefAdd">' + ic('plus') + '<small>사진 추가</small></button>' : '');
+            paintImgs(box);
+            $$('[data-rx]', box).forEach(function (b) { b.onclick = function () { refsDraft.l.splice(+b.dataset.rx, 1); refsDraft.dirty = 1; drawRefs(); }; });
+            var ad = $('#chRefAdd'); if (ad) ad.onclick = function () { $('#chRefIn').click(); };
+        };
+        drawRefs();
+        $('#chRefIn').onchange = async function () {
+            var fs = Array.prototype.slice.call(this.files || []); this.value = '';
+            for (var i = 0; i < fs.length && refsDraft.l.length < 3; i++) { try { refsDraft.l.push({ data: await shrink(fs[i], 1024) }); refsDraft.dirty = 1; } catch (e) { toast('사진을 못 읽었어요'); } }
+            drawRefs();
+        };
         var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chM: 'model', chIM: 'img_model' };
         var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
         Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });
         $('#chGo').onclick = async function () {
             var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000), relations: $('#chRel').value.trim().slice(0, 3000),
                 model: $('#chM') ? $('#chM').value.trim().slice(0, 80) : (charCfg.model || ''), img_model: $('#chIM') ? $('#chIM').value.trim().slice(0, 80) : (charCfg.img_model || '') };
+            if (refsDraft && refsDraft.dirty) v.refs = refsDraft.l.map(function (r) { return r.id || { data: r.data }; });
             this.disabled = true;
-            try { await rpc('zu_char_set', { v: v }); Object.assign(charCfg, v); try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
+            try { await rpc('zu_char_set', { v: v }); var nr = v.refs; delete v.refs; Object.assign(charCfg, v); if (nr) { charCfg = null; refsDraft = null; } try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
         };
         // 내 키: 구글에 바로 확인(모델 목록) → 서버에 저장. 이 기기에는 안 남김

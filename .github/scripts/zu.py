@@ -266,7 +266,7 @@ def pick_shot(recent=()):
     return random.choices(pool, weights=[x[2] for x in pool])[0]
 
 
-def gemini_img(desc, look='', person=True):
+def gemini_img(desc, look='', person=True, refs=()):
     """사진 한 장 → JPEG base64 (실패하면 '')  look: 캐릭터 고정 외형 (사진에 캐릭터가 나오면 이 모습)"""
     if MOCK:
         return os.environ.get('ZU_MOCK_IMG', '')
@@ -275,7 +275,12 @@ def gemini_img(desc, look='', person=True):
         txt += '\nTaken with the rear camera. No people in the photo (at most a hand). Do not show the account owner.'
     elif look:
         txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
-    body = {'contents': [{'role': 'user', 'parts': [{'text': txt}]}],
+    parts = [{'text': txt}]
+    if person and refs:                          # 외형 참고 사진: 같은 사람으로
+        parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': r}} for r in refs[:3]] + [{'text': txt + (
+            '\nThe attached photo(s) show the account owner. If they appear, it must be clearly the same person: same face, hair and overall vibe '
+            '(new pose, outfit and scene are fine). Do not copy the reference photos themselves.')}]
+    body = {'contents': [{'role': 'user', 'parts': parts}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
     if not keys():
         err('쓸 수 있는 키 없음')
@@ -382,6 +387,17 @@ def run_char(c, worlds):
     world = (worlds.get(str(c.get('world_id'))) or {}).get('text', '') if c.get('world_id') else ''
     sysp = system_for(c, world)
     acts, newest, posted = [], seen, False
+    _refs = []
+
+    def look_refs():                                # 외형 참고 사진 (필요할 때 한 번만 받음)
+        if not _refs and c.get('look_refs'):
+            try:
+                m = rpc('zu_work_imgs', {'o': o, 'ids': list(c['look_refs'])[:3]}) or {}
+                _refs.extend(m[i] for i in c['look_refs'] if m.get(i))
+            except Exception:
+                err('참고 사진 못 받음')
+            _refs.append(None)
+        return [r for r in _refs if r]
     hold = [None]                                   # 이 시각 전까지만 '봤음' (못 한 것부터 다음에 다시)
 
     def keep_from(t):
@@ -493,7 +509,7 @@ def run_char(c, worlds):
         desc = str(r.get('photo') or '').strip()[:300]
         person = bool(note) or shot[3]               # 부탁한 글은 내용에 맞게 (사람이 나올 수도)
         if desc and (c.get('auto_img') if want_img is None else want_img) and rpc('zu_use', {'o': o, 'k': 'img'}):
-            img = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person)
+            img = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person, look_refs() if person else ())
             if img:
                 post['image'], post['photo_desc'] = img, desc
                 post['_u'].append('img')
