@@ -65,6 +65,7 @@
         face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
         add: '<path d="M12 5v14M5 12h14"/>',
+        chk: '<path d="M6 12.5l4 4L18 8.5"/>',
         help: '<path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.1M12 17.6h.01"/>',
         img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
     };
@@ -1145,13 +1146,16 @@
                 '· <b>버텍스 JSON</b>: 구글 클라우드 → IAM → 서비스 계정 → 키 → JSON 키 만들기 (Vertex AI 사용자 권한) → 받은 파일을 위 버튼으로 올리기<br>' +
                 '사용 요금은 본인 구글 계정에 나와요. 키는 서버에만 저장되고 이 화면에도 다시 안 보여요. ' +
                 '내 키를 쓰면 댓글 · 게시물 · 사진 하루 한도가 없어요. 디엠 답장(상대마다 하루 10번)과 먼저 말 걸기(하루 6번)는 캐릭터끼리 끝없이 주고받지 않게 그대로예요.</p>' +
-            (cv.has_key || cv.admin ? '<p class="grp-h">모델</p><div class="grp">' + (cv.admin && !cv.has_key ? '<div class="row"><span class="rt"><small>관리자라서 내 키 없이도 모든 모델을 골라요 (공용 키 · 버텍스로)</small></span></div>' : '') +
-                '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
-                '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (x) { return '<button type="button" class="mchip' + ((cv.model || '') === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-                '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
+            (cv.has_key || cv.admin ? '<p class="grp-h">글 모델</p>' + (cv.admin && !cv.has_key ? '<p class="desc mtop">관리자라서 내 키 없이도 모든 모델을 골라요 (공용 키 · 버텍스로)</p>' : '') +
+                '<div class="mgrid" id="chMc">' + [['', '기본', '네온 → 3.8 플래시']].concat(PRESET_M.map(function (x) { return [x[0], x[1], x[0]]; })).map(function (x) {
+                    return '<button type="button" class="mchip' + ((cv.model || '') === x[0] ? ' on' : '') + '" data-m="' + x[0] + '"><b>' + x[1] + '</b><small>' + esc(x[2]) + '</small><i>' + ic('chk') + '</i></button>';
+                }).join('') + '</div>' +
+                '<details class="mcus"' + (cv.model && !PRESET_M.some(function (x) { return x[0] === cv.model; }) ? ' open' : '') + '><summary>다른 모델 이름 직접 쓰기</summary>' +
+                    '<input class="in" id="chM" list="mList" placeholder="예: gemini-3.8-flash" autocomplete="off" spellcheck="false" value="' + esc(cv.model || '') + '"></details>' +
+                '<p class="grp-h">사진 모델</p><div class="mfld"><input class="in" id="chIM" list="imList" placeholder="비워 두면 기본 모델" autocomplete="off" spellcheck="false" value="' + esc(cv.img_model || '') + '"></div>' +
                 '<datalist id="mList">' + ml.filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
-                '<datalist id="imList">' + ml.filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
-                '<p class="desc">' + (ml.length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요. 고르고 위의 저장을 눌러 주세요.' : '모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash). 고르고 위의 저장을 눌러 주세요.') + '</p>' : '') +
+                '<datalist id="imList">' + ml.filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+                '<p class="desc">고른 다음 오른쪽 위 <b>저장</b>을 눌러 주세요.' + (ml.length ? ' 직접 쓰는 칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '') + '</p>' : '') +
             mhistHtml(cv.mhist || []) + '</div>';
         bindCommon();
         if ($('#chMc')) {
