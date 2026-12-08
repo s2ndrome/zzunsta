@@ -570,7 +570,7 @@
     async function followToggle(id) {
         var c = cur(), r = relOf(id); if (!c) return;
         if (r) {
-            if (!confirm(r === 'ok' ? '팔로우를 취소할까요? (t · cotalk 계정으로 한 팔로우도 같이 취소돼요)' : '요청을 취소할까요?')) return;
+            if (!confirm(r === 'ok' ? '팔로우를 취소할까요? (내 다른 계정으로 한 팔로우도 같이 취소돼요)' : '요청을 취소할까요?')) return;
             var by = ((st && st.follows) || []).filter(function (f) { return f.followee === id && mineId(f.follower); }).map(function (f) { return acc[f.follower]; }).filter(Boolean);
             if (!by.length) by = [c];
             try { await act(by.map(function (a) { return { t: 'unfollow', ckey: a.ckey, to: id }; })); } catch (e) { toast('못 했어요'); }
