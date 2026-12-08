@@ -29,4 +29,12 @@ jobs:
           r = urllib.request.urlopen(urllib.request.Request(U + 'zu_model_use?select=n&day=eq.' + (dt.datetime.utcnow() + dt.timedelta(hours=9)).strftime('%Y-%m-%d'), headers={k: v for k, v in H.items() if k != 'Prefer'}), timeout=30)
           print('오늘 모델 호출 합계', sum(x['n'] for x in json.load(r)))
           print('내 키 등록 사람 수', cnt('zu_keys?select=owner'))
+          G = {k: v for k, v in H.items() if k != 'Prefer'}
+          get = lambda q: json.load(urllib.request.urlopen(urllib.request.Request(U + q, headers=G), timeout=30))
+          day = (dt.datetime.utcnow() + dt.timedelta(hours=9)).strftime('%Y-%m-%d')
+          ko = {x['owner'] for x in get('zu_keys?select=owner')}
+          mu = get('zu_model_use?select=owner,n&day=eq.' + day)
+          print('키 등록자 중 오늘 모델 쓴 사람', len(ko & {x['owner'] for x in mu}), '/', len(ko), '· 호출', sum(x['n'] for x in mu if x['owner'] in ko))
+          ch = get('zu_chars?select=owner,seen')
+          print('키 등록자 캐릭터', sum(1 for x in ch if x['owner'] in ko), '· 최근 20분 안에 확인됨', sum(1 for x in ch if x['owner'] in ko and x['seen'] > (dt.datetime.utcnow() - dt.timedelta(minutes=20)).isoformat()))
           PY
