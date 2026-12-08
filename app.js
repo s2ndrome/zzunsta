@@ -309,7 +309,11 @@
     }
     async function psWire(ck) {
         var box = $('#psBox'); if (!box || box.dataset.on) return; box.dataset.on = '1';
-        var d; try { d = await rpc('zz_prof_get', { ck: ck }); } catch (e) { box.innerHTML = '<p class="empty">못 불러왔어요. 서버 규칙(SQL)을 다시 실행해 주세요</p>'; return; }
+        var d; try { d = await rpc('zz_prof_get', { ck: ck }); } catch (e) {
+            box = $('#psBox'); if (!box) return; delete box.dataset.on;
+            box.innerHTML = '<p class="empty">' + (e.status === 404 ? '서버에 이 기능이 아직 없어요. SQL 복사 페이지를 새로고침해서 새로 복사한 뒤 다시 Run 해 주세요 (Run 하고 1분쯤 뒤에 생겨요)' : '못 불러왔어요 (' + esc(String(e.status || e.code || '')) + '). 잠시 뒤 다시 열어 주세요') + '</p>';
+            return;
+        }
         box = $('#psBox'); if (!box || box.dataset.ck !== ck) return; d = d || {};
         box.innerHTML = '<label class="row"><span class="rt"><b>소개 공유하기</b><small>' + (d.world ? '지금 고른 세계관 사람들에게' : '세계관을 고르면 그 세계관 사람들에게') + '</small></span><input type="checkbox" class="sw" id="psS"' + (d.share ? ' checked' : '') + '></label>' +
             '<div class="pf-2"><label class="fld"><span>이름</span><input id="psN" maxlength="40" value="' + esc(d.name || '') + '" placeholder="세계관 안에서의 이름"></label><label class="fld"><span>나이</span><input id="psA" maxlength="20" value="' + esc(d.age || '') + '" placeholder="예: 24"></label></div>' +
