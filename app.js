@@ -718,14 +718,17 @@
             m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
             rpc('zz_fl', { aid: view.id, w: ing ? 'ing' : 'fol' }).then(function (r) {
                 (r || []).forEach(function (x) { if (!acc[x.id]) acc[x.id] = { id: x.id, fid: x.mine ? '' : x.fid, mine: !!x.mine, ckey: x.ckey, handle: x.handle, name: x.name, photo: x.photo, site: x.site }; });
-                flCache[ck] = { l: (r || []).map(function (x) { return x.id; }) };
+                flCache[ck] = { l: (r || []).map(function (x) { return x.id; }), nm: (r || []).filter(function (x) { return x.mutual === false; }).map(function (x) { return x.id; }) };
             }).catch(function (e) {
                 flCache[ck] = { l: (ing ? following(view.id).map(function (f) { return f.followee; }) : followers(view.id).map(function (f) { return f.follower; })), err: e && e.status === 400 ? '비공개 계정이에요. 서로 팔로우하면 볼 수 있어요' : '' };
             }).then(function () { if (view.p === 'fl' && view.id + '|' + view.k === ck) render(); setTimeout(function () { delete flCache[ck]; }, 30000); });
             return;
         }
         var l = got.l;
-        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉 ' : '팔로워 ') + l.length + '</p>' + (got.err ? '<p class="empty">' + esc(got.err) + '</p>' : '') + (l.length ? '<div class="lst">' + l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">아직 없어요</p>');
+        var nm = got.nm || [];
+        m.innerHTML = '<p class="sec">' + (ing ? '팔로잉 ' : '팔로워 ') + l.length + '</p>' + (got.err ? '<p class="empty">' + esc(got.err) + '</p>' : '') +
+            (nm.length ? '<p class="nm-note">맞팔 아님 <b>' + nm.length + '</b> · ' + (ing ? '이 계정을 팔로우 안 하는 사람' : '이 계정이 팔로우 안 한 사람') + '</p>' : '') +
+            (l.length ? '<div class="lst">' + l.map(function (id) { var x = acc[id] || { handle: '알 수 없음' }; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle) + '</b><small>' + esc(x.name || '') + '</small></span>' + (nm.indexOf(id) >= 0 ? '<span class="nm-b">맞팔 아님</span>' : '') + '</button>'; }).join('') + '</div>' : '<p class="empty">아직 없어요</p>');
         bindCommon();
     }
     function renderEdit(m) {

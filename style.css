@@ -468,3 +468,8 @@ body[data-view="guide"] {
 .gdp-foot button { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
 .gdp-foot button span { width: 17px; height: 17px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; }
 .gdp-foot button .ic-s { width: 10px; height: 10px; stroke-width: 2.4; }
+
+/* 팔로워 · 팔로잉 목록: 맞팔 아님 */
+.nm-note { margin: 0 16px 8px; padding: 9px 12px; border-radius: 10px; background: rgba(255,48,64,.08); color: var(--red); font-size: 12.5px; }
+.nm-note b { font-weight: 700; }
+.nm-b { margin-left: auto; flex: none; padding: 3px 9px; border-radius: 999px; background: rgba(255,48,64,.1); color: var(--red); font-size: 11px; font-weight: 600; white-space: nowrap; }
