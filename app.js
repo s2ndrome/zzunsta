@@ -834,7 +834,7 @@
             (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
             row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') +
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
-            '<p class="grp-h">AI</p><div class="grp">' + row('data-go="ai"', 'key', '내 AI 키 · 모델', aiCfg && !aiCfg.err ? (aiCfg.has_key ? '내 키 등록됨 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : '내 키 없음 · 공용 키로 움직여요') : '구글 AI 키 · 모델 고르기 · 사용 내역 (내 모든 계정에 같이)') + '</div>' +
+            '<p class="grp-h">AI</p><div class="grp">' + row('data-go="ai"', 'key', '내 AI 키 · 모델', aiCfg && !aiCfg.err ? (aiCfg.has_key ? '내 키 등록됨 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : (aiCfg.admin ? '관리자 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : '내 키 없음 · 공용 키로 움직여요')) : '구글 AI 키 · 모델 고르기 · 사용 내역 (내 모든 계정에 같이)') + '</div>' +
             '<p class="grp-h">앱</p><div class="grp"><div class="row"><span class="ri">' + ic('sun') + '</span><span class="rt"><b>화면 모드</b></span><span class="seg" id="thm">' +
                 [['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(function (x) { return '<button type="button" data-thm="' + x[0] + '"' + (theme() === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</span></div>' +
             '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>디엠 번역 보기</b><small>외국어 디엠 밑에 한국어 번역. 글 · 댓글은 밑의 ‘번역 보기’를 누르면 보여요</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
@@ -1054,7 +1054,7 @@
     var aiCfg = null;
     function mlist() { try { return JSON.parse(kept('zu_mlist') || '[]') || []; } catch (e) { return []; } }
     function renderAi(m) {
-        top('AI 키 · 모델', hb('back', 'data-back="1"', '뒤로'), aiCfg && aiCfg.has_key ? '<button type="button" class="tb-pri" id="aiGo">저장</button>' : '');
+        top('AI 키 · 모델', hb('back', 'data-back="1"', '뒤로'), aiCfg && (aiCfg.has_key || aiCfg.admin) ? '<button type="button" class="tb-pri" id="aiGo">저장</button>' : '');
         if (!aiCfg) {
             m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
             rpc('zu_ai_get', {}).then(function (r) { aiCfg = r || {}; if (view.p === 'ai') render(); })
@@ -1070,7 +1070,7 @@
                 '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
             '<p class="desc">키는 로그인한 사람 단위라 내 모든 계정 · 캐릭터에 같이 써요. 본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
                 '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10).</p>' +
-            (cv.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
+            (cv.has_key || cv.admin ? '<p class="grp-h">모델</p><div class="grp">' + (cv.admin && !cv.has_key ? '<div class="row"><span class="rt"><small>관리자라서 내 키 없이도 모든 모델을 골라요 (공용 키 · 버텍스로)</small></span></div>' : '') +
                 '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
                 '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (x) { return '<button type="button" class="mchip' + ((cv.model || '') === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
                 '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>' + (cv.admin ? '오푸스 5.5 는 관리자 버텍스로 움직여요. 제미나이보다 비용이 훨씬 커요. 안 되면 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.' : '오푸스 5.5 는 관리자만 쓸 수 있어요 (구글 AI Studio 키로는 못 불러요). 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.') + '</p>' +

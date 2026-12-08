@@ -832,6 +832,9 @@ def main(quiet=False):
         elif not shared:
             err('공용 키 없음')
             continue
+        elif c.get('admin'):                        # 관리자는 내 키 없이도 모든 모델 (공용 키 · 버텍스)
+            USE.update(models=[c['model']] + MODELS if c.get('model') else None,
+                       img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
         try:
             n += run_char(c, worlds)
             done += 1
