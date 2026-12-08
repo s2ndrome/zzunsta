@@ -185,6 +185,14 @@ def why(e):
 
 
 # ---------------------------------------------------------------- 서버
+def unuse(o, k):
+    """못 한 일은 한도 돌려주기 (서버에 zu_unuse 가 없으면 조용히 넘어감)"""
+    try:
+        rpc('zu_unuse', {'o': o, 'k': k})
+    except Exception:
+        err('한도 못 돌려줌')
+
+
 def rpc(fn, body=None):
     head = {'apikey': SB_KEY, 'Content-Type': 'application/json'}
     if SB_KEY.startswith('eyJ'):
@@ -396,10 +404,15 @@ def run_char(c, worlds):
             r = parse(gemini(sysp, p))
             if not r:
                 keep_from(first_in(other))
+            n0 = len(acts)
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]
                 if t:
                     acts.append({'t': 'dm', 'ckey': 'zu-ai', 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
+            if len(acts) > n0:
+                acts[n0]['_u'] = ['reply:' + other]      # 말풍선 여러 개여도 한 번만
+            else:
+                unuse(o, 'reply:' + other)
             if not r:
                 err('디엠 답 못 읽음')
 
@@ -429,8 +442,9 @@ def run_char(c, worlds):
             t = str((r or {}).get('text') or '').strip()[:1000]
             if not t:
                 keep_from(cm.get('at'))
+                unuse(o, 'comment')
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']})
 
     # 3) 친구 새 게시물: 마음 + 가끔 댓글
     fresh = [p for p in posts if p.get('account') != me and ts(p.get('at')) > seen]
@@ -447,7 +461,9 @@ def run_char(c, worlds):
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c')})
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']})
+            else:
+                unuse(o, 'comment')
 
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
     def make_post(note='', want_img=None):
@@ -462,13 +478,16 @@ def run_char(c, worlds):
         t = str((r or {}).get('text') or '').strip()[:2200]
         if not t:
             return None
-        post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
+        post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p'), '_u': ['post']}
         desc = str(r.get('photo') or '').strip()[:300]
         person = bool(note) or shot[3]               # 부탁한 글은 내용에 맞게 (사람이 나올 수도)
         if desc and (c.get('auto_img') if want_img is None else want_img) and rpc('zu_use', {'o': o, 'k': 'img'}):
             img = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person)
             if img:
                 post['image'], post['photo_desc'] = img, desc
+                post['_u'].append('img')
+            else:
+                unuse(o, 'img')                     # 사진 못 그림 → 사진 한도 돌려줌 (글만 올림)
         return post
 
     asked = None
@@ -486,26 +505,43 @@ def run_char(c, worlds):
                 posted, asked = True, 'ok'
             else:
                 asked = 'fail'
+                unuse(o, 'post')
     elif c.get('auto_post', True) and time.time() < DEADLINE:
         last = ts(c['last_post']) if c.get('last_post') else None
         hours = 99 if last is None else (now() - last).total_seconds() / 3600
         if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) and rpc('zu_use', {'o': o, 'k': 'post'}):
-            post = make_post()
+            try:
+                post = make_post()
+            except Exception as e:
+                err('게시물 ' + type(e).__name__)
+                post = None
             if post:
                 acts.append(post)
                 posted = True
+            else:
+                unuse(o, 'post')
 
     bad = []
     if acts:
-        res = rpc('zu_work_act', {'o': o, 'acts': acts}) or []
-        bad = [x for x in res if isinstance(x, dict) and x.get('error')]
-        for x in bad:
-            err('서버 ' + str(x['error'])[:40])
+        send = [{k: v for k, v in a.items() if k != '_u'} for a in acts]
+        try:
+            res = rpc('zu_work_act', {'o': o, 'acts': send}) or []
+        except Exception as e:
+            err('서버 올리기 ' + type(e).__name__)
+            res = [{'error': 'send'}] * len(acts)
+        for a, x in zip(acts, list(res) + [{'error': 'none'}] * (len(acts) - len(res))):
+            if isinstance(x, dict) and x.get('error'):
+                bad.append(a)
+                err('서버 ' + str(x['error'])[:40])
+                for k in a.get('_u') or []:
+                    unuse(o, k)                     # 서버에 안 올라감 → 한도 돌려줌
+                if a.get('t') == 'post':
+                    posted = False
     if hold[0] is not None:
         newest = max(seen, min(newest, hold[0]))
     rpc('zu_work_done', {'acc': me, 'seen': newest.isoformat(), 'posted': posted})
     if asked:
-        if asked == 'ok' and bad:
+        if asked == 'ok' and any(a.get('t') == 'post' for a in bad):
             asked = 'fail'
         rpc('zu_work_ask_done', {'acc': me, 'res': asked})
     return len(acts)
