@@ -1,6 +1,6 @@
 """zzunsta 캐릭터 일꾼 (GitHub Actions 에서 20분마다)
 
-캐릭터 계정(zu-ai)마다:
+캐릭터 계정(zu-ai, zu-ai2 …)마다:
   - 새로 온 디엠에 답장 (하루 한도 reply)
   - 내 게시물에 달린 새 댓글에 답글 · 친구 새 게시물에 마음 · 가끔 댓글 (하루 한도 comment)
   - 가끔 새 게시물 (하루 한도 post), 주인이 켜 두면 사진도 (하루 한도 img)
@@ -406,7 +406,7 @@ def mock_text(prompt):
     if MOCK == 'fail':
         return ''
     if '"msgs"' in prompt:
-        return json.dumps({'msgs': [{'text': 'mock reply', 'tr': '모의 답장'}]})
+        return json.dumps({'msgs': [{'text': 'mock reply', 'tr': '모의 답장'}], 'mem': '- mock mem'})
     if '"photo"' in prompt:
         return json.dumps({'text': 'mock post', 'tr': '모의 게시물', 'photo': 'a cup of coffee on a desk'})
     return json.dumps({'text': 'mock comment', 'tr': '모의 댓글'})
@@ -560,6 +560,7 @@ def label(a):
 # ---------------------------------------------------------------- 캐릭터 하나
 def run_char(c, worlds):
     o, me = c['owner'], c['account']
+    ck = c.get('ckey') or 'zu-ai'                   # 이 캐릭터 계정 (한 사람이 여러 캐릭터를 가질 수 있음)
     seen = ts(c.get('seen'))
     st = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
     wd = (worlds.get(str(c.get('world_id'))) or {}) if c.get('world_id') else {}
@@ -586,6 +587,7 @@ def run_char(c, worlds):
 
     # 1) 디엠 답장
     dms = sorted(st.get('dms') or [], key=lambda d: d.get('created_at') or '')
+    mems = {}                                       # 상대마다 디엠 기억 (처음 필요할 때 한 번 받음)
     new_in = [d for d in dms if d.get('to_acc') == me and d.get('from_acc') != me and ts(d.get('created_at')) > seen]
     for d in new_in:
         newest = max(newest, ts(d.get('created_at')))
@@ -601,21 +603,39 @@ def run_char(c, worlds):
             them = who(st, other)
             if len(th) >= 4 and all(d.get('bot') for d in th[-4:]):
                 continue                            # 캐릭터끼리 끝없이 주고받는 것 막기 (사람이 끼면 다시)
-            uk = 'spont' if is_char(them) else 'reply:' + other   # 캐릭터끼리 디엠은 작은 하루 한도
+            uk = ('spont:' if is_char(them) else 'reply:' + other + ':') + me   # 캐릭터끼리 디엠은 작은 하루 한도
             if not rpc('zu_use', {'o': o, 'k': uk}):
                 continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
             hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
-            p = (bond_note(c, st, other, wd) + f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
-                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지.\n'
-                 '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
+            if 'got' not in mems:
+                try:
+                    mems.update(rpc('zu_dm_mem_get', {'a': me}) or {})
+                except Exception:
+                    err('디엠 기억 못 받음')
+                mems['got'] = 1
+            mem = str(mems.get(other) or '').strip()
+            p = (bond_note(c, st, other, wd) +
+                 f"# {label(them)} 와(과)의 기억 (지금까지 디엠하며 쌓인 것. 이 사람에 대해 아는 것 · 어떤 사이로 지내 왔는지)\n{mem or '(아직 없음. 처음 디엠하는 사이일 수도 있어)'}\n\n" +
+                 f"# {label(them)} 와(과)의 최근 디엠 (오래된 것부터)\n{hist}\n\n"
+                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지. 기억과 어긋나지 않게.\n'
+                 '그리고 mem 에 이 사람과의 기억을 다시 정리해: 기존 기억 + 이번 대화에서 새로 알게 된 것 · 약속 · 있었던 일 · 사이의 변화(가까워짐 · 멀어짐 · 호칭). '
+                 '한국어로, 짧은 문장 목록, 600자 안쪽. 실제로 나온 것만, 지어내지 마. 오래되고 덜 중요한 건 빼도 돼.\n'
+                 '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}], "mem": "- 기억 한 줄\\n- 기억 한 줄"}')
             r = parse(gemini(sysp, p))
+            nm_ = str((r or {}).get('mem') or '').strip()[:2000]
+            if r and nm_ and nm_ != mem:
+                try:
+                    rpc('zu_dm_mem_set', {'a': me, 'b': other, 't': nm_})
+                    mems[other] = nm_
+                except Exception:
+                    err('디엠 기억 못 씀')
             if not r:
                 keep_from(first_in(other))
             n0 = len(acts)
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]
                 if t:
-                    acts.append({'t': 'dm', 'ckey': 'zu-ai', 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
+                    acts.append({'t': 'dm', 'ckey': ck, 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
             if len(acts) > n0:
                 acts[n0]['_u'] = [uk]                    # 말풍선 여러 개여도 한 번만
             else:
@@ -650,7 +670,7 @@ def run_char(c, worlds):
                     keep_from(x.get('at'))
                 break
             a = who(st, cm.get('account'))
-            uk = 'spont' if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
+            uk = 'spont:' + me if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
             if not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
             q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
@@ -661,7 +681,7 @@ def run_char(c, worlds):
                 keep_from(cm.get('at'))
                 unuse(o, uk)
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk]})
+                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk]})
 
     # 2-1) 나를 @태그한 게시물 · 댓글 → 꼭 댓글 달러 감
     tag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
@@ -700,7 +720,7 @@ def run_char(c, worlds):
             unuse(o, 'comment')
             continue
         went.add(p['id'])
-        x = {'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']}
+        x = {'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']}
         if cm:
             x['reply_to'] = cm['id']
         acts.append(x)
@@ -716,8 +736,8 @@ def run_char(c, worlds):
             continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (모르는 캐릭터한테 무턱대고 안 누름)
         lp, cp = (1.0, SPONT_P) if bp is None else (0.3 + 0.7 * bp / 100, min(0.6, SPONT_P * bp / 50))   # 친분도 ↑ → 마음 · 댓글 자주
         if not any(l.get('account') == me for l in p.get('likes') or []) and random.random() < lp:
-            acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
-        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < cp and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont'}):
+            acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
+        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < cp and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont:' + me}):
             nc += 1
             a = who(st, p.get('account'))
             q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
@@ -725,9 +745,9 @@ def run_char(c, worlds):
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['spont']})
+                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['spont:' + me]})
             else:
-                unuse(o, 'spont')
+                unuse(o, 'spont:' + me)
 
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
     def make_post(note='', want_img=None):
@@ -742,7 +762,7 @@ def run_char(c, worlds):
         t = str((r or {}).get('text') or '').strip()[:2200]
         if not t:
             return None
-        post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p'), '_u': ['post']}
+        post = {'t': 'post', 'ckey': ck, 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p'), '_u': ['post']}
         desc = str(r.get('photo') or '').strip()[:300]
         person = bool(note) or shot[3]               # 부탁한 글은 내용에 맞게 (사람이 나올 수도)
         if desc and (c.get('auto_img') if want_img is None else want_img) and rpc('zu_use', {'o': o, 'k': 'img'}):

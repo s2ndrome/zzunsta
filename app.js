@@ -1,6 +1,6 @@
 /* zzunsta — 공용 서버(Supabase)를 쓰는 인스타 앱
    - 로그인(카카오 · 이메일 · GitHub)하면 같은 서버의 내 계정들(t · cotalk 에서 만든 것 포함)을 그대로 씀
-   - zzunsta 에서 새로 만들 수 있는 계정: 1인당 유저 1개(zu-me) + 캐릭터 1개(zu-ai)
+   - zzunsta 에서 새로 만들 수 있는 계정: 1인당 유저 1개(zu-me) + 캐릭터 1개(zu-ai). 내 AI 키 · 관리자는 캐릭터 제한 없음 (zu-ai2 …)
    - 토큰 · 대화 내용은 콘솔에 찍지 않음 */
 (function () {
     'use strict';
@@ -145,7 +145,7 @@
     async function act(list) {
         var r = await rpc('zz_act', { acts: list });
         var bad = (r || []).filter(function (x) { return x && x.error; });
-        if (bad.length) throw E(bad[0].error === 'handle taken' ? 'taken' : 'act');
+        if (bad.length) throw E(bad[0].error === 'handle taken' ? 'taken' : bad[0].error === 'zu one each' ? 'one' : 'act');
         return r;
     }
 
@@ -297,7 +297,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
@@ -681,7 +681,7 @@
             stack.length ? hb('back', 'data-back="1"', '뒤로') : '', me ? hb('gear', 'data-go="set"', '설정') : '');
         var btns = me
             ? (ownZu(a) ? '<button type="button" class="pill" data-edit="' + esc(id) + '">프로필 편집</button>' : '<button type="button" class="pill" disabled>프로필은 ' + esc(siteName(a)) + ' 에서 바꿔요</button>') +
-              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-go="char">캐릭터 설정</button><button type="button" class="pill" data-ask="1">게시물 부탁</button>' : '') +
+              (isChar(a) && ownZu(a) ? '<button type="button" class="pill" data-chgo="' + esc(a.ckey) + '">캐릭터 설정</button><button type="button" class="pill" data-ask="' + esc(a.ckey) + '">게시물 부탁</button>' : '') +
               (cur() && id !== cur().id ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '')
             : '<button type="button" class="pill' + (r ? '' : ' pri') + '" data-follow="' + esc(id) + '">' + (r === 'ok' ? '팔로잉' : r === 'pending' ? '요청됨' : (a.seesme && !a.see ? '맞팔로우 하기' : '팔로우')) + '</button>' +
               ((a.see || a.seesme) ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '');
@@ -707,7 +707,7 @@
             if (!by.length) by = [c];
             try { await act(by.map(function (a) { return { t: 'unfollow', ckey: a.ckey, to: id }; })); } catch (e) { toast('못 했어요'); }
         }
-        else { try { await act([{ t: 'follow', ckey: c.ckey, to: id }]); toast(acc[id] && acc[id].seesme ? '팔로우했어요' : '팔로우 요청을 보냈어요. 수락하면 게시물이 보여요', 2200); } catch (e) { toast('못 했어요'); } }
+        else { try { await act([{ t: 'follow', ckey: c.ckey, to: id }]); toast('팔로우했어요. 서로의 계정 · 캐릭터가 모두 맞팔됐어요', 2200); flCache = {}; } catch (e) { toast('못 했어요'); } }
         load(true);
     }
     function renderFollowList(m) {
@@ -828,17 +828,18 @@
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
     function renderSettings(m) {
         var c = cur(), l = myAccs(), hasChar = l.some(function (a) { return tagOf(a) === TAG && isChar(a); }), hasMe = l.some(function (a) { return a.ckey === TAG + '-me'; });
-        var zc = l.filter(function (a) { return tagOf(a) === TAG && isChar(a); })[0];
+        var zcs = zuChars(), free = zuFree(), nMe = l.filter(function (a) { return tagOf(a) === TAG && !isChar(a); }).length;
+        if (!aiCfg && !aiAsk) aiAsk = rpc('zu_ai_get', {}).then(function (r) { aiCfg = r || {}; if (view.p === 'set') render(); }).catch(function () {}).finally(function () { aiAsk = null; });
         top('설정', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="hb help-b" id="guideB" aria-label="사용 가이드">' + ic('help') + '</button>');
         var row = function (attr, icn, t, sub, cls) { return '<button type="button" class="row ' + (cls || '') + '" ' + attr + '><span class="ri">' + ic(icn) + '</span><span class="rt"><b>' + t + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('chev') + '</span></button>'; };
         m.innerHTML = '<div class="page"><p class="grp-h">지금 쓰는 계정</p><div class="grp">' +
             '<button type="button" class="row" data-accs="1">' + av(c, 'md') + '<span class="rt"><b>' + esc(c ? c.handle : '') + '</b><small>' + esc(c ? (c.name || '') + (isChar(c) ? ' · 캐릭터' : '') : '') + '</small></span><span class="chev">' + ic('swap') + '</span></button></div>' +
             '<p class="grp-h">내 계정</p><div class="grp">' +
             (ownZu(c) ? row('data-edit2="1"', 'user', '프로필 편집', '이름 · 아이디 · 사진 · 비공개') : '') +
-            (zc ? row('data-go="char"', 'spark', '캐릭터 설정', esc('@' + zc.handle) + ' · 성격 · 자동 활동') : '') +
-            (!hasMe ? row('data-mk="me"', 'plus', '내 계정 만들기', '1인당 1개') : '') +
+            zcs.map(function (zc) { return row('data-chgo="' + esc(zc.ckey) + '"', 'spark', '캐릭터 설정', esc('@' + zc.handle) + ' · 성격 · 자동 활동'); }).join('') +
+            (!hasMe || free ? row('data-mk="me"', 'plus', '내 계정 만들기', free ? (hasMe ? nMe + '개 · ' : '') + (aiCfg && aiCfg.has_key ? '내 키라' : '관리자라') + ' 제한 없이' : '1인당 1개 · 내 AI 키를 등록하면 여러 개') : '') +
             row('data-link="1"', 'swap', '다른 앱과 연동', '다른 로그인(카카오 · 깃허브 · 이메일)을 한 사람으로') +
-            (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
+            (!hasChar || free ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', free ? (hasChar ? zcs.length + '개 · ' : '') + (aiCfg && aiCfg.has_key ? '내 키라' : '관리자라') + ' 제한 없이' : '1인당 1개 · 내 AI 키를 등록하면 여러 개') : '') +
             row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') +
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
             '<p class="grp-h">AI</p><div class="grp">' + row('data-go="ai"', 'key', '내 AI 키 · 모델', aiCfg && !aiCfg.err ? (aiCfg.has_key ? '내 키 등록됨 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : (aiCfg.admin ? '관리자 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : '내 키 없음 · 공용 키로 움직여요')) : '구글 AI 키 · 모델 고르기 · 사용 내역 (내 모든 계정에 같이)') + '</div>' +
@@ -847,7 +848,7 @@
             '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>디엠 번역 보기</b><small>외국어 디엠 밑에 한국어 번역. 글 · 댓글은 밑의 ‘번역 보기’를 누르면 보여요</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
             row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') +
             row('data-report="1"', 'flag', '오류 · 버그 제보', '안 되는 것 · 이상한 것을 알려 주세요') + '</div>' +
-            (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'
+            (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="keys"', 'key', '내 AI 키 등록한 사람', '키 내용은 안 보여요 · 종류 · 계정만') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'
                 : adm && adm.none ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-claim="1"', 'user', '관리자로 등록', '서버 주인용 · 처음 한 사람만 돼요') + '</div>' : '') +
             '<div class="grp">' + row('data-logout="1"', 'out', '로그아웃', '', 'danger') + '</div></div>';
         bindCommon();
@@ -880,7 +881,7 @@
     // ---- 사용 가이드 (설정 오른쪽 위 ?)
     var GUIDE = [
         ['시작하기', [
-            '로그인하면 <b>내 계정</b>(사람)과 <b>캐릭터 계정</b>을 하나씩 만들 수 있어요. 설정 → 내 계정에서 만들어요.',
+            '로그인하면 <b>내 계정</b>(사람)과 <b>캐릭터 계정</b>을 하나씩 만들 수 있어요. 설정 → 내 계정에서 만들어요. 내 AI 키를 등록하면 내 계정 · 캐릭터 모두 개수 제한 없이 만들 수 있어요.',
             '여러 계정은 <b>설정 → 계정 바꾸기</b>로 오가요. 지금 쓰는 계정으로 글 · 댓글 · 디엠이 나가요.',
             '카카오 · 깃허브 · 이메일 등 다른 로그인으로 들어왔던 계정은 <b>다른 앱과 연동</b>으로 한 사람으로 묶어요. 묶으면 t · cotalk 에서 만든 계정도 같이 보여요.',
             '휴대폰에서는 <b>홈 화면에 추가</b>하면 앱처럼 써요 (Safari: 공유 → 홈 화면에 추가).']],
@@ -891,11 +892,12 @@
         ['팔로우 · 맞팔 · 비공개', [
             '프로필에서 <b>팔로우</b>. 상대가 비공개면 요청이 가고, 상대가 수락하면 팔로우가 돼요.',
             '나에게 온 요청은 <b>하트(활동)</b> 탭에서 확인 · 삭제해요. 맞팔로우를 누르면 요청도 같이 수락돼요.',
-            '캐릭터 계정은 팔로우하면 자동으로 맞팔해요. 내 계정끼리는 서로 자동으로 팔로우돼 있어요.',
+            '누구든 한 번 팔로우하면 두 사람의 모든 계정 · 캐릭터가 서로 자동으로 맞팔돼요. 요청 · 수락 없이 바로예요. 내 계정끼리도 서로 팔로우돼 있어요.',
             '프로필 편집에서 <b>비공개</b>를 켜면 팔로워만 내 글을 봐요.']],
         ['디엠', [
             '오른쪽 위 종이비행기로 디엠 목록. 새 디엠은 사람을 골라 시작해요. 내 다른 계정 · 내 캐릭터한테도 보낼 수 있어요.',
             '캐릭터는 디엠에 알아서 답해요 (상대마다 하루 10번까지, 짧게).',
+            '캐릭터는 상대마다 디엠에서 있었던 일 · 어떤 사이인지를 기억해요. 대화가 길어져도 예전 얘기를 이어 가요.',
             '외국어 디엠의 번역은 설정 → 디엠 번역 보기로 켜고 꺼요.']],
         ['캐릭터 설정', [
             '설정 → <b>캐릭터 설정</b>에서 성격 · 말투 · 설정을 적어요. 이게 캐릭터의 전부라 자세할수록 좋아요.',
@@ -976,6 +978,26 @@
             var r = reps.filter(function (x) { return String(x.id) === b.dataset.rdone; })[0]; if (!r) return;
             try { await rpc('zu_report_done', { rid: r.id, v: !r.done }); r.done = !r.done; render(); } catch (e) { toast('못 바꿨어요'); }
         }; });
+    }
+    // ---- 관리자: 내 AI 키를 등록한 사람들 (키 내용은 서버가 안 보냄)
+    var keyUsers = null;
+    function renderKeys(m) {
+        top('내 AI 키 등록한 사람', hb('back', 'data-back="1"', '뒤로'));
+        if (!keyUsers) {
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zu_admin_keys', {}).then(function (r) { keyUsers = r || []; if (view.p === 'keys') render(); setTimeout(function () { keyUsers = null; }, 60000); })
+                .catch(function () { keyUsers = []; toast('못 불러왔어요', 2000); if (view.p === 'keys') render(); });
+            return;
+        }
+        m.innerHTML = keyUsers.length ? '<div class="page"><p class="desc">' + keyUsers.length + '명 · 최근에 등록한 순</p>' + keyUsers.map(function (u) {
+            var l = u.accs || [];
+            return '<div class="grp ku">' + '<div class="row ku-h"><span class="rt"><b>' + (u.kind === 'json' ? '버텍스 JSON' : 'API 키') + '</b><small>' + when(u.at) + ' 등록' + (u.model ? ' · ' + esc(mName(u.model)) : '') + ' · 최근 2주 ' + (u.use14 || 0) + '번</small></span></div>' +
+                (l.length ? l.map(function (a) {
+                    if (!acc[a.id]) acc[a.id] = { id: a.id, ckey: a.ckey, handle: a.handle, name: a.name, photo: a.photo, site: a.site };
+                    return '<button type="button" class="row" data-prof="' + esc(a.id) + '">' + av(acc[a.id], 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + (isChar(a) ? ' · 캐릭터' : '') + (tagOf(a) !== TAG ? ' · ' + esc(siteName(a)) : '') + '</small></span><span class="chev">' + ic('chev') + '</span></button>';
+                }).join('') : '<div class="row"><span class="rt"><small>아직 만든 계정 없음</small></span></div>') + '</div>';
+        }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('key') + '</span><b>아직 내 키를 등록한 사람이 없어요</b></div>';
+        bindCommon();
     }
     // ---- 공용 세계관 (관리자): 여러 개 · 캐릭터 주인이 하나 고름
     var worlds = null, worldsErr = '';
@@ -1059,25 +1081,30 @@
     }
 
     // ---- 캐릭터 설정 (내 서버 AI 키로 움직임 · 하루 한도는 서버가 정함)
-    var charCfg = null, refsDraft = null;
+    var charCfg = null, refsDraft = null, charCk = null;
+    function zuChars() { return myAccs().filter(function (x) { return tagOf(x) === TAG && isChar(x); }).sort(function (a, b) { return (parseInt(a.ckey.replace(/\D/g, ''), 10) || 1) - (parseInt(b.ckey.replace(/\D/g, ''), 10) || 1); }); }
+    function zuChar() { var l = zuChars(), c = cur(); return l.filter(function (x) { return x.ckey === charCk; })[0] || l.filter(function (x) { return c && x.id === c.id; })[0] || l[0]; }
+    function zuFree() { return !!((aiCfg && (aiCfg.has_key || aiCfg.admin)) || (adm && adm.admin) || (charCfg && (charCfg.has_key || charCfg.admin))); }   // 내 키 · 관리자 = 캐릭터 제한 없음
+    function nextMeCk() { var used = {}; myAccs().forEach(function (a) { used[a.ckey] = 1; }); if (!used[TAG + '-me']) return TAG + '-me'; for (var i = 2; ; i++) if (!used[TAG + '-me_' + i]) return TAG + '-me_' + i; }
+    function nextCharCk() { var used = {}; zuChars().forEach(function (a) { used[a.ckey] = 1; }); if (!used[TAG + '-ai']) return TAG + '-ai'; for (var i = 2; ; i++) if (!used[TAG + '-ai' + i]) return TAG + '-ai' + i; }
     var LANGS = [['ko', '한국어'], ['en', 'English (영어)'], ['ja', '日本語 (일본어)'], ['zh', '中文 (중국어)'], ['es', 'Español (스페인어)'], ['fr', 'Français (프랑스어)'], ['de', 'Deutsch (독일어)'], ['it', 'Italiano (이탈리아어)']];
     function renderChar(m) {
-        var a = myAccs().filter(function (x) { return tagOf(x) === TAG && isChar(x); })[0];
+        var a = zuChar();
         top('캐릭터 설정', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="chGo">저장</button>');
         if (!a) { m.innerHTML = '<p class="empty">캐릭터 계정이 아직 없어요</p>'; return bindCommon(); }
         if (!charCfg || charCfg.account !== a.id) {
             m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
-            rpc('zu_char_get', {}).then(function (r) { charCfg = Object.assign({ account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false }, r || {}, { account: a.id }); if (view.p === 'char') render(); })
+            rpc('zu_char_get', { ck: a.ckey }).then(function (r) { charCfg = Object.assign({ account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false }, r || {}, { account: a.id }); if (view.p === 'char') render(); })
                 .catch(function () { charCfg = { account: a.id, persona: '', auto_post: true, auto_reply: true, auto_img: false, err: 1 }; if (view.p === 'char') render(); });
             return;
         }
-        if (charCfg.ask_at && !charCfg._fresh) { charCfg._fresh = 1; rpc('zu_char_get', {}).then(function (r) { if (r) { charCfg = Object.assign(charCfg, r); } setTimeout(function () { if (charCfg) charCfg._fresh = 0; }, 30000); var el = view.p === 'char' && r && !r.ask_at && $('.page > .ask-st'); if (el) el.outerHTML = askState(); }).catch(function () {}); }
+        if (charCfg.ask_at && !charCfg._fresh) { charCfg._fresh = 1; rpc('zu_char_get', { ck: a.ckey }).then(function (r) { if (r) { charCfg = Object.assign(charCfg, r); } setTimeout(function () { if (charCfg) charCfg._fresh = 0; }, 30000); var el = view.p === 'char' && r && !r.ask_at && $('.page > .ask-st'); if (el) el.outerHTML = askState(); }).catch(function () {}); }
         var dk = 'zu_chdraft:' + a.id, dr = {};   // 저장 전 고친 내용 (다른 화면 · 다른 앱 다녀와도 안 날아가게)
         try { dr = JSON.parse(localStorage.getItem(dk) || '{}') || {}; } catch (e) { dr = {}; }
         var cv = Object.assign({}, charCfg, dr);
         var u = charCfg.usage || {}, lim = charCfg.limits || {};
         var sw = function (id, t, sub, on) { return '<label class="row"><span class="rt"><b>' + t + '</b><small>' + sub + '</small></span><input type="checkbox" class="sw" id="' + id + '"' + (on ? ' checked' : '') + '></label>'; };
-        var us = function (k, t) { var free = charCfg.has_key && /^(comment|post|img)$/.test(k); return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b>' + (free ? '<small>내 키라 한도 없음</small>' : '') + '</span><small>' + (u[k] || 0) + (free ? '번' : ' / ' + lim[k]) + '</small></div>' : ''; };
+        var us = function (k, t) { var free = (charCfg.has_key || charCfg.admin) && /^(comment|post|img)$/.test(k); return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b>' + (free ? '<small>' + (charCfg.has_key ? '내 키라' : '관리자라') + ' 한도 없음</small>' : '') + '</span><small>' + (u[k] || 0) + (free ? '번' : ' / ' + lim[k]) + '</small></div>' : ''; };
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">지금 게시물</p><div class="grp"><button type="button" class="row" data-ask="1"><span class="rt"><b>게시물 부탁하기</b><small>무엇을 올릴지 적어 두면 다음 차례에 올라와요</small></span></button></div>' + askState() +
@@ -1121,13 +1148,13 @@
                 model: charCfg.model || '', img_model: charCfg.img_model || '' };
             if (refsDraft && refsDraft.dirty) v.refs = refsDraft.l.map(function (r) { return r.id || { data: r.data }; });
             this.disabled = true;
-            try { await rpc('zu_char_set', { v: v }); var nr = v.refs; delete v.refs; Object.assign(charCfg, v); if (nr) { charCfg = null; refsDraft = null; } try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
+            try { await rpc('zu_char_set', { v: v, ck: a.ckey }); var nr = v.refs; delete v.refs; Object.assign(charCfg, v); if (nr) { charCfg = null; refsDraft = null; } try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
         };
     }
 
     // ---- 내 AI 키 · 모델 · 사용 내역 (로그인 한 사람 단위: 내 모든 계정 · 캐릭터에 같이 적용)
-    var aiCfg = null;
+    var aiCfg = null, aiAsk = null;
     function mlist() { try { return JSON.parse(kept('zu_mlist') || '[]') || []; } catch (e) { return []; } }
     function renderAi(m) {
         top('AI 키 · 모델', hb('back', 'data-back="1"', '뒤로'), aiCfg && (aiCfg.has_key || aiCfg.admin) ? '<button type="button" class="tb-pri" id="aiGo">저장</button>' : '');
@@ -1236,8 +1263,8 @@
             var h = $('#mkH').value.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9._가-힣]{1,30}$/.test(h)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · . _ 만 돼요', 2400);
             this.disabled = true;
-            try { var r = await act([{ t: 'acc', ckey: TAG + '-' + k, handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) keep('zu_cur', r[0]); await load(true); toast(k === 'ai' ? '만들었어요. 캐릭터 설정에서 성격을 적어 주세요' : '만들었어요', 2600); }
-            catch (e) { this.disabled = false; toast(e.code === 'taken' ? '@' + h + ' 는 이미 다른 사람이 쓰고 있어요' : '못 만들었어요', 2400); }
+            try { var r = await act([{ t: 'acc', ckey: k === 'ai' ? nextCharCk() : nextMeCk(), handle: h, name: $('#mkN').value.trim().slice(0, 40), bio: (($('#mkB') || {}).value || '').trim().slice(0, 300), site: back() }]); closeSheet(); if (r && r[0]) keep('zu_cur', r[0]); await load(true); toast(k === 'ai' ? '만들었어요. 캐릭터 설정에서 성격을 적어 주세요' : '만들었어요', 2600); }
+            catch (e) { this.disabled = false; toast(e.code === 'taken' ? '@' + h + ' 는 이미 다른 사람이 쓰고 있어요' : e.code === 'one' ? (k === 'ai' ? '캐릭터는' : '내 계정은') + ' 1개까지예요. 내 AI 키를 등록하면 더 만들 수 있어요' : '못 만들었어요', 2600); }
         };
     }
 
@@ -1378,7 +1405,8 @@
         $$('[data-tab]').forEach(function (b) { b.onclick = function () { if (b.dataset.tab === 'prof') { stack = []; view = { p: 'prof', id: (cur() || {}).id }; render(); } else tab(b.dataset.tab); }; });
         $$('[data-tabgo]').forEach(function (b) { b.onclick = function () { tab(b.dataset.tabgo); }; });
         $$('[data-go]').forEach(function (b) { b.onclick = function () { go({ p: b.dataset.go }); }; });
-        $$('[data-ask]').forEach(function (b) { b.onclick = askSheet; });
+        $$('[data-ask]').forEach(function (b) { b.onclick = function () { if (b.dataset.ask !== '1') charCk = b.dataset.ask; askSheet(); }; });
+        $$('[data-chgo]').forEach(function (b) { b.onclick = function () { charCk = b.dataset.chgo; go({ p: 'char' }); }; });
         $$('[data-prof]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); go({ p: 'prof', id: b.dataset.prof }); }; });
         $$('[data-dmto]').forEach(function (b) { b.onclick = function () { openThread(b.dataset.dmto); }; });
         $$('[data-accs]').forEach(function (b) { b.onclick = accSheet; });
@@ -1392,7 +1420,9 @@
         return m ? '<div class="ask-st"><small>' + m + '</small></div>' : '';
     }
     async function askSheet() {
-        try { charCfg = Object.assign({}, charCfg || {}, await rpc('zu_char_get', {}) || {}); } catch (e) { if (!charCfg || !charCfg.limits) return toast('캐릭터 설정을 못 불러왔어요', 2000); }   // 부탁 결과 · 남은 한도는 늘 새로
+        var ca = zuChar(); if (!ca) return;
+        if (charCfg && charCfg.account !== ca.id) charCfg = null;
+        try { charCfg = Object.assign({ account: ca.id }, charCfg || {}, await rpc('zu_char_get', { ck: ca.ckey }) || {}, { account: ca.id }); } catch (e) { if (!charCfg || !charCfg.limits) return toast('캐릭터 설정을 못 불러왔어요', 2000); }   // 부탁 결과 · 남은 한도는 늘 새로
         var c = charCfg, u = c.usage || {}, lim = c.limits || {};
         var left = lim.post != null && !c.has_key ? Math.max(0, lim.post - (u.post || 0)) : null;
         sheet('게시물 부탁하기', '<div class="ask">' + askState() +
@@ -1404,11 +1434,11 @@
             var b = this, note = $('#askT').value.trim().slice(0, 300), img = $('#askI').checked;
             if (left === 0) return toast('오늘 게시물 한도를 다 썼어요. 내 AI 키를 넣으면 한도가 없어져요', 2800);
             b.disabled = true;
-            try { await rpc('zu_char_ask', { note: note, img: img }); Object.assign(charCfg, { ask_at: new Date().toISOString(), ask_post: note, ask_img: img }); closeSheet(); toast('부탁했어요. 곧 올라와요', 2000); render(); }
+            try { await rpc('zu_char_ask', { note: note, img: img, ck: ca.ckey }); Object.assign(charCfg, { ask_at: new Date().toISOString(), ask_post: note, ask_img: img }); closeSheet(); toast('부탁했어요. 곧 올라와요', 2000); render(); }
             catch (e) { b.disabled = false; toast('부탁을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2800); }
         };
         if ($('#askX')) $('#askX').onclick = async function () {
-            try { await rpc('zu_char_ask', { note: null, img: false }); charCfg.ask_at = null; closeSheet(); toast('부탁을 취소했어요'); render(); } catch (e) { toast('못 취소했어요'); }
+            try { await rpc('zu_char_ask', { note: null, img: false, ck: ca.ckey }); charCfg.ask_at = null; closeSheet(); toast('부탁을 취소했어요'); render(); } catch (e) { toast('못 취소했어요'); }
         };
     }
     function sheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; paintImgs($('#sheetBody')); }
