@@ -20,6 +20,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 SB_URL = os.environ.get('SB_URL') or 'https://deduzyzoumbinwynwejz.supabase.co'
@@ -67,6 +68,8 @@ def klabel(k):
     """어느 키인지 (키 내용은 안 찍음): 공용 n번 / 내 키"""
     if USE['keys'] is not None:
         return '주인 키'
+    if isinstance(k, tuple):
+        return '버텍스 JSON'
     try:
         return f'공용 키 {all_keys().index(k) + 1}번'
     except ValueError:
@@ -77,18 +80,72 @@ def keys():
     return [k for k in all_keys() if k not in BADK]
 
 
+VTX = {}
+
+
+def vertex_cred():
+    """서비스 계정 JSON (VERTEX_JSON, 또는 GEMINI_API_KEY 칸에 JSON 을 넣었으면 그것) → ('vertex', 프로젝트, 1시간 토큰). t · cotalk 과 같은 방식"""
+    if 'c' in VTX:
+        return VTX['c']
+    VTX['c'] = None
+    raw = (os.environ.get('VERTEX_JSON') or '').strip()
+    if not raw:
+        raw = next((v.strip() for v in (os.environ.get(k) or '' for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]) if v.strip().startswith('{')), '')
+    if not raw:
+        return None
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        sa = json.loads(raw)
+        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+        t = int(time.time())
+        aud = sa.get('token_uri') or 'https://oauth2.googleapis.com/token'
+        head = b64(json.dumps({'alg': 'RS256', 'typ': 'JWT', 'kid': sa.get('private_key_id', '')}).encode())
+        claim = b64(json.dumps({'iss': sa['client_email'], 'scope': 'https://www.googleapis.com/auth/cloud-platform',
+                                'aud': aud, 'iat': t, 'exp': t + 3600}).encode())
+        pk = serialization.load_pem_private_key(sa['private_key'].encode(), password=None)
+        sig = b64(pk.sign(head + b'.' + claim, padding.PKCS1v15(), hashes.SHA256()))
+        req = urllib.request.Request(aud, method='POST', headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                     data=urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                                                                  'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
+        with urllib.request.urlopen(req, timeout=30) as r:
+            VTX['c'] = ('vertex', sa['project_id'], json.load(r)['access_token'])
+    except urllib.error.HTTPError as e:
+        err(f'버텍스 JSON 접속 못 함 HTTP {e.code}{gerr(e)}')
+    except Exception as e:
+        err(f'버텍스 JSON 접속 못 함 {type(e).__name__}')
+    return VTX['c']
+
+
+def gapi(k, model, body):
+    """키 종류에 맞는 요청 (AI Studio 키 / 버텍스 토큰)"""
+    if isinstance(k, tuple):
+        loc = os.environ.get('ZU_VERTEX_LOCATION') or 'global'
+        host = 'aiplatform.googleapis.com' if loc == 'global' else f'{loc}-aiplatform.googleapis.com'
+        return urllib.request.Request(f'https://{host}/v1/projects/{k[1]}/locations/{loc}/publishers/google/models/{model}:generateContent',
+                                      data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k[2]})
+    return urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                  data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+
+
 def all_keys():
     if USE['keys'] is not None:
         return USE['keys']
+    if 'all' in VTX:
+        return VTX['all']
     out = []
     for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
+        if (os.environ.get(k) or '').strip().startswith('{'):
+            continue                                # JSON 은 버텍스로 (아래)
         # 붙여 넣다 섞인 줄바꿈 · 공백 · 따옴표 정리, 한 칸에 여러 개 넣었으면 나눠서 씀
         for v in re.split(r'[\s,;]+', (os.environ.get(k) or '').replace('"', '').replace("'", '')):
             v = re.sub(r'^GEMINI_API_KEY\w*=', '', v.strip())
             if re.fullmatch(r'[A-Za-z0-9_-]{20,200}', v) and v not in out:
                 out.append(v)
     g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v)]   # 구글 키 모양(AIza + 35자)이 있으면 그것만
-    return g or out
+    v = vertex_cred()
+    VTX['all'] = ([v] if v else []) + (g or out)
+    return VTX['all']
 
 
 def key_shapes():
@@ -97,6 +154,9 @@ def key_shapes():
     for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
         raw = os.environ.get(k) or ''
         if not raw:
+            continue
+        if raw.strip().startswith('{'):
+            res.append(f'{k}: JSON')
             continue
         toks = [v for v in re.split(r'[\s,;]+', raw) if v]
         res.append(f"{k}: 조각 {len(toks)}개 [" + ', '.join(f"{len(v)}자{' AIza' if v.startswith('AIza') else ''}" for v in toks[:6]) + ']')
@@ -146,8 +206,7 @@ def gemini(system, prompt):
         return ''
     for model in models():
         for k in keys():
-            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                                         data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+            req = gapi(k, model, body)
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
                     data = json.loads(r.read())
@@ -204,8 +263,7 @@ def gemini_img(desc, look='', person=True):
         return ''
     for model in img_models():
         for k in keys():
-            req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                                         data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+            req = gapi(k, model, body)
             try:
                 with urllib.request.urlopen(req, timeout=180) as r:
                     data = json.loads(r.read())
