@@ -1026,7 +1026,7 @@
             (charCfg.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
                 '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
                 '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (m) { return '<button type="button" class="mchip' + ((cv.model || '') === m[0] ? ' on' : '') + '" data-m="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
-                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>오푸스 5.5 는 구글 AI Studio 키로는 못 불러요. 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.</p>' +
+                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>' + (charCfg.admin ? '오푸스 5.5 는 관리자 버텍스로 움직여요. 제미나이보다 비용이 훨씬 커요. 안 되면 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.' : '오푸스 5.5 는 관리자 캐릭터만 쓸 수 있어요 (구글 AI Studio 키로는 못 불러요). 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.') + '</p>' +
                 '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
                 '<datalist id="mList">' + (charCfg.mlist || []).filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
                 '<datalist id="imList">' + (charCfg.mlist || []).filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +

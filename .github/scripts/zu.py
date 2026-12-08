@@ -53,12 +53,37 @@ def ts(v):
         return now()
 
 
-USE = {'keys': None, 'models': None, 'img': None, 'owner': None}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
+USE = {'keys': None, 'models': None, 'img': None, 'owner': None, 'claude': False}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
 
 
 def models():
-    # claude-* 는 구글 키로 못 부름 → 빼고 기본 모델로
-    return [m for m in (USE['models'] or MODELS) if not m.startswith('claude')] or MODELS
+    # claude-* 는 관리자 캐릭터만 (공용 버텍스로, 비용이 관리자에게 나감). 아니면 빼고 기본 모델로
+    return [m for m in (USE['models'] or MODELS) if USE.get('claude') or not m.startswith('claude')] or MODELS
+
+
+def claude_text(model, system, prompt):
+    """버텍스의 Claude (t · cotalk 과 같은 서비스 계정). 실패 · 거절이면 '' → 다음 모델(제미나이)로"""
+    v = vertex_cred()
+    if not v:
+        err('오푸스: 버텍스 JSON 없음')
+        return ''
+    try:
+        from anthropic import AnthropicVertex
+        client = AnthropicVertex(region=os.environ.get('ZU_VERTEX_LOCATION') or 'global', project_id=v[1], access_token=v[2],
+                                 timeout=180, max_retries=3)
+        r = client.beta.messages.create(model=model, max_tokens=8000, system=system,
+                                        messages=[{'role': 'user', 'content': prompt + '\n\nJSON 하나만 답해.'}],
+                                        output_config={'effort': 'low'})
+        if r.stop_reason == 'refusal':
+            err('오푸스 거절 → 다음 모델')
+            return ''
+        t = ''.join(b.text for b in r.content if b.type == 'text').strip()
+        if t:
+            muse(model, (r.usage.input_tokens or 0) + (r.usage.output_tokens or 0))
+        return t
+    except Exception as e:
+        err(f'오푸스 {type(e).__name__} {getattr(e, "status_code", "") or ""}'.strip())
+        return ''
 
 
 def muse(model, tok=0):
@@ -238,6 +263,11 @@ def gemini(system, prompt):
         err('쓸 수 있는 키 없음')
         return ''
     for model in models():
+        if model.startswith('claude'):
+            t = claude_text(model, system, prompt)
+            if t:
+                return t
+            continue
         for k in keys():
             req = gapi(k, model, body)
             try:
@@ -788,7 +818,7 @@ def main(quiet=False):
             break
         if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
             continue
-        USE.update(keys=None, models=None, img=None, owner=c['owner'])
+        USE.update(keys=None, models=None, img=None, owner=c['owner'], claude=bool(c.get('admin')))
         if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
             try:
                 k = rpc('zu_work_key', {'o': c['owner']})
