@@ -1,0 +1,59 @@
+# 잠깐 쓰는 점검 (숫자만 찍음 · 쓰고 바로 지움)
+name: zudiag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 점검
+        env:
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, datetime as dt
+          U = 'https://deduzyzoumbinwynwejz.supabase.co/rest/v1/'
+          K = os.environ['SB_SERVICE']
+          G = {'apikey': K}
+          if K.startswith('eyJ'): G['Authorization'] = 'Bearer ' + K
+          get = lambda q: json.load(urllib.request.urlopen(urllib.request.Request(U + q, headers=G), timeout=30))
+          now = dt.datetime.now(dt.timezone.utc)
+          T = lambda t: dt.datetime.fromisoformat(t.replace('Z', '+00:00'))
+          h = lambda t: '-' if not t else f"{(now - T(t)).total_seconds() / 3600:.1f}시간 전"
+          since = (now - dt.timedelta(hours=24)).isoformat().replace('+', '%2B')
+          ko = {x['owner'] for x in get('zu_keys?select=owner')}
+          accs = [a for a in get('accounts?select=id,owner,ckey,created_at&ckey=like.zu-ai*') if a['owner'] in ko]
+          chars = {c['account']: c for c in get('zu_chars?select=account,auto_post,auto_reply,auto_img,last_post')}
+          on = {}
+          for i, a in enumerate(accs, 1):
+              aid = a['id']; c = chars.get(aid) or {}
+              on.setdefault(a['owner'], len(on) + 1)
+              ps = get(f'posts?select=id,photo,created_at&account=eq.{aid}&created_at=gt.{since}')
+              cms = get(f'comments?select=id&account=eq.{aid}&created_at=gt.{since}')
+              out = get(f'dms?select=to_acc,created_at&from_acc=eq.{aid}&created_at=gt.{since}')
+              inn = get(f'dms?select=from_acc,created_at&to_acc=eq.{aid}&created_at=gt.{since}')
+              # 답 안 한 디엠 상대: 상대의 마지막 메시지가 내 마지막 답보다 늦고 5분 넘게 지남
+              lo, li = {}, {}
+              for d in out: lo[d['to_acc']] = max(lo.get(d['to_acc'], ''), d['created_at'])
+              for d in inn: li[d['from_acc']] = max(li.get(d['from_acc'], ''), d['created_at'])
+              wait = [x for x, t in li.items() if t > lo.get(x, '') and (now - T(t)).total_seconds() > 300]
+              # 내 게시물(3일)의 남 댓글 중 답글 없는 것 (5분 넘게)
+              mp = [p['id'] for p in get(f"posts?select=id&account=eq.{aid}&created_at=gt.{(now - dt.timedelta(days=3)).isoformat().replace('+', '%2B')}")]
+              nore = 0; ncm = 0
+              if mp:
+                  allc = get(f"comments?select=id,account,reply_to,created_at&post=in.({','.join(mp)})")
+                  mine = {x['reply_to'] for x in allc if x['account'] == aid}
+                  oth = [x for x in allc if x['account'] != aid and (now - T(x['created_at'])).total_seconds() > 300]
+                  ncm = len(oth); nore = sum(1 for x in oth if x['id'] not in mine)
+              print(f"키 캐릭터 {i} (주인 {on[a['owner']]} · {'첫' if a['ckey'] == 'zu-ai' else '추가'} 캐릭터) 자동 게시 {c.get('auto_post')} 답하기 {c.get('auto_reply')} 사진 {c.get('auto_img')}")
+              print(f"   24시간: 게시물 {len(ps)} (사진 {sum(1 for p in ps if p.get('photo'))}) · 댓글 {len(cms)} · 보낸 디엠 {len(out)} · 받은 디엠 {len(inn)} ({len(li)}명) · 마지막 게시물 {h(c.get('last_post'))}")
+              print(f"   답 기다리는 디엠 상대 {len(wait)}명 · 내 게시물(3일)의 남 댓글 {ncm}개 중 답글 없는 것 {nore}개")
+          for o, n in on.items():
+              u = get(f"zu_usage?select=kind,n&owner=eq.{o}&day=eq.{now.astimezone(dt.timezone(dt.timedelta(hours=9))).date()}")
+              agg = {}
+              for x in u: agg[x['kind'].split(':')[0]] = agg.get(x['kind'].split(':')[0], 0) + x['n']
+              print(f"주인 {n} 오늘 사용: {agg or '-'}")
+          PY
