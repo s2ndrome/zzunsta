@@ -764,7 +764,11 @@ if __name__ == '__main__':
     if '--loop' in sys.argv:                        # 1분마다 계속 확인 (GitHub 예약 실행이 잘 안 와서). 끝나면 워크플로가 다음 실행을 이어 붙임
         END = time.time() + float(os.environ.get('ZU_LOOP_MIN') or 330) * 60
         print('1분마다 확인 시작')
+        rounds = 0
         while True:
+            rounds += 1
+            if rounds % 15 == 0:
+                print(time.strftime('%H:%M ') + f'계속 도는 중 ({rounds}바퀴)')
             DEADLINE = time.time() + 10 * 60
             ERR.clear()
             try:

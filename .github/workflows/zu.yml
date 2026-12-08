@@ -34,7 +34,7 @@ jobs:
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           ZU_MODELS: ${{ vars.ZU_MODELS }}
           ZU_IMG_MODELS: ${{ vars.ZU_IMG_MODELS }}
-        run: python3 .github/scripts/zu.py --loop
+        run: python3 -u .github/scripts/zu.py --loop
       - name: 다음 실행 이어 붙이기 (끊기지 않게 계속)
         if: always()
         env:
