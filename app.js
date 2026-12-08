@@ -1070,6 +1070,27 @@
         } catch (e) {}
     }
     function boot() { st = null; render(); }
+    // 당겨서 새로고침: 맨 위에서 아래로 끌면 동그라미가 내려오고, 놓으면 새로 받아옴
+    (function ptr() {
+        var el = document.createElement('div'); el.id = 'ptr'; el.innerHTML = '<i class="spin"></i>'; document.body.appendChild(el);
+        var y0 = null, dy = 0, busy = false, H = 64;
+        var set = function (d, anim) { el.style.transition = anim ? 'transform .25s, opacity .25s' : 'none'; el.style.transform = 'translate(-50%,' + (d - 44) + 'px) rotate(' + d * 4 + 'deg)'; el.style.opacity = d > 4 ? Math.min(1, d / H) : 0; };
+        var can = function (e) { return !busy && sess() && st && window.scrollY <= 0 && $('#sheet').hidden && !(e.target.closest && e.target.closest('textarea, input, .at-pick, .dm-list, .thread')); };
+        document.addEventListener('touchstart', function (e) { y0 = e.touches.length === 1 && can(e) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+        document.addEventListener('touchmove', function (e) {
+            if (y0 === null) return; var d = e.touches[0].clientY - y0;
+            if (d <= 0 || window.scrollY > 0) { dy = 0; set(0); return; }
+            dy = Math.min(110, d * .5); set(dy); el.classList.toggle('ready', dy >= H);
+        }, { passive: true });
+        document.addEventListener('touchend', async function () {
+            if (y0 === null) return; y0 = null;
+            if (dy < H) { set(0, 1); return; }
+            busy = true; el.classList.add('go'); set(H * .8, 1);
+            try { await load(true); } catch (e) {}
+            await new Promise(function (r) { setTimeout(r, 350); });
+            el.classList.remove('go', 'ready'); set(0, 1); busy = false;
+        });
+    })();
     setInterval(function () { if (sess() && !document.hidden) load(); }, 30000);
     setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true); }, 8000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); checkBuild(); } });
