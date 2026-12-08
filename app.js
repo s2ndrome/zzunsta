@@ -438,6 +438,23 @@
     }
     var lastSend = { k: '', t: 0 };
     function twice(k) { var n = Date.now(); if (lastSend.k === k && n - lastSend.t < 2500) return true; lastSend = { k: k, t: n }; return false; }   // 같은 걸 연달아 두 번 보내는 것 막기
+    // 연동: 로그인 방법이 달라 따로 생긴 나를 하나로 (한쪽에서 코드 만들기 → 다른 쪽에서 넣기)
+    function linkSheet() {
+        sheet('다른 앱과 연동', '<div class="page lk"><p class="lk-tx">t · cotalk · zzunsta 를 다른 방법(깃허브 · 카카오 · 이메일)으로 로그인했어도 <b>한 사람</b>으로 묶어요. 묶으면 게시물 · 계정 · 캐릭터가 전부 합쳐져서 어디서 로그인해도 같이 보여요.</p>' +
+            '<p class="grp-h">1. 여기서 코드 만들기 → 다른 앱에 넣기</p><div class="grp"><button type="button" class="row" id="lkMk"><span class="rt"><b id="lkCode">코드 만들기</b><small>30분 동안 쓸 수 있어요</small></span></button></div>' +
+            '<p class="grp-h">2. 다른 앱에서 만든 코드를 여기에 넣기</p><div class="lk-in"><input class="in" id="lkIn" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="코드 8자리"><button type="button" class="pill pri" id="lkGo">연결</button></div></div>');
+        $('#lkMk').onclick = async function () {
+            try { var c = await rpc('zz_link_code', {}); $('#lkCode').textContent = c; try { navigator.clipboard.writeText(c); toast('코드를 복사했어요'); } catch (e) {} }
+            catch (e) { toast('코드를 못 만들었어요. 서버 SQL 을 다시 실행해야 할 수도 있어요', 2800); }
+        };
+        $('#lkGo').onclick = async function () {
+            var v = $('#lkIn').value.replace(/[^0-9a-z]/gi, '').toUpperCase(); if (v.length < 8) return toast('코드 8자리를 넣어 주세요');
+            this.disabled = true;
+            try { var r = await rpc('zz_link_use', { c: v }); closeSheet(); toast(r && r.same ? '이미 같은 사람이에요' : '연동됐어요. 계정 · 게시물을 합쳤어요', 2600); keep('zu_cur', null); await load(true); render(); }
+            catch (e) { this.disabled = false; toast('코드가 맞지 않거나 시간이 지났어요 (1시간에 10번까지)', 2800); }
+        };
+    }
+    document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-link]'); if (b) linkSheet(); });
     function postById(id) { return ((st && st.posts) || []).filter(function (p) { return p.id === id; })[0]; }
     function bindPosts(root) {
         $$('[data-like]', root).forEach(function (b) { b.onclick = function () { toggleLike(b.dataset.like); }; });
@@ -663,6 +680,7 @@
             (ownZu(c) ? row('data-edit2="1"', 'user', '프로필 편집', '이름 · 아이디 · 사진 · 비공개') : '') +
             (zc ? row('data-go="char"', 'spark', '캐릭터 설정', esc('@' + zc.handle) + ' · 성격 · 자동 활동') : '') +
             (!hasMe ? row('data-mk="me"', 'plus', '내 계정 만들기', '1인당 1개') : '') +
+            row('data-link="1"', 'swap', '다른 앱과 연동', 't · cotalk · 다른 로그인(카카오 · 깃허브 · 이메일)을 한 사람으로') +
             (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
             row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') +
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +

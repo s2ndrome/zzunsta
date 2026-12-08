@@ -358,3 +358,10 @@ html, body { font-size: 13px; }
   display: flex; align-items: center; justify-content: center; opacity: 0; transform: translate(-50%, -44px); pointer-events: none; }
 #ptr .spin { animation: none; width: 20px; height: 20px; }
 #ptr.go .spin { animation: spin .8s linear infinite; }
+
+/* 연동 */
+.lk-tx { font-size: 13px; line-height: 1.55; color: var(--sub); margin: 4px 4px 14px; }
+.lk-tx b { color: var(--fg); }
+#lkCode { letter-spacing: .12em; }
+.lk-in { display: flex; gap: 8px; align-items: center; }
+.lk-in .in { flex: 1; margin: 0; text-transform: uppercase; letter-spacing: .1em; }

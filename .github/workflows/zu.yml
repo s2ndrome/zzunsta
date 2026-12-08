@@ -1,4 +1,5 @@
-# zzunsta 캐릭터 일꾼: 20분마다 캐릭터들이 디엠 답장 · 댓글 · 게시물 (하루 한도 안에서)
+# zzunsta 캐릭터 일꾼: 1분마다 확인 (한 번 실행이 5시간 반 돌고 끝나면 스스로 다음 실행을 붙임; 공개 저장소라 무료)
+#   예전 설명: 20분마다 캐릭터들이 디엠 답장 · 댓글 · 게시물 (하루 한도 안에서)
 #   필요한 Secret (저장소 Settings → Secrets and variables → Actions)
 #     SUPABASE_SERVICE_KEY : Supabase → Project Settings → API Keys 의 secret 키 (사이트 코드에는 절대 안 넣음)
 #     GEMINI_API_KEY       : Google AI Studio 키 (GEMINI_API_KEY_2 … 도 있으면 차례로 씀)
@@ -12,13 +13,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: zu
   cancel-in-progress: false
 jobs:
   chars:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
       - name: 사진 줄이는 도구
@@ -32,4 +34,9 @@ jobs:
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           ZU_MODELS: ${{ vars.ZU_MODELS }}
           ZU_IMG_MODELS: ${{ vars.ZU_IMG_MODELS }}
-        run: python3 .github/scripts/zu.py
+        run: python3 .github/scripts/zu.py --loop
+      - name: 다음 실행 이어 붙이기 (끊기지 않게 계속)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run zu.yml --ref main || true

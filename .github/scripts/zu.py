@@ -33,6 +33,7 @@ LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)
 MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 2
 DEADLINE = time.time() + 12 * 60
 ERR = {}
+AUTO_AT = {}                                        # 1분마다 돌아도 '새 글 올릴까' 는 20분에 한 번만
 
 
 def err(kind):
@@ -574,7 +575,8 @@ def run_char(c, worlds):
             else:
                 asked = 'fail'
                 unuse(o, 'post')
-    elif c.get('auto_post', True) and time.time() < DEADLINE:
+    elif c.get('auto_post', True) and time.time() < DEADLINE and time.time() - AUTO_AT.get(c['account'], 0) > 1200:
+        AUTO_AT[c['account']] = time.time()
         last = ts(c['last_post']) if c.get('last_post') else None
         hours = 99 if last is None else (now() - last).total_seconds() / 3600
         if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) and rpc('zu_use', {'o': o, 'k': 'post'}):
@@ -615,7 +617,7 @@ def run_char(c, worlds):
     return len(acts)
 
 
-def main():
+def main(quiet=False):
     if not SB_KEY:
         print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
         return
@@ -652,8 +654,25 @@ def main():
             err('캐릭터 ' + type(e).__name__)
     if any('API_KEY' in k or '키 없음' in k for k in ERR):
         print('키 모양: ' + key_shapes())
-    print(f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
+    if quiet and not n and not ERR:
+        return
+    print(time.strftime('%H:%M ') + f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
 
 
 if __name__ == '__main__':
-    main()
+    if '--loop' in sys.argv:                        # 1분마다 계속 확인 (GitHub 예약 실행이 잘 안 와서). 끝나면 워크플로가 다음 실행을 이어 붙임
+        END = time.time() + float(os.environ.get('ZU_LOOP_MIN') or 330) * 60
+        print('1분마다 확인 시작')
+        while True:
+            DEADLINE = time.time() + 10 * 60
+            ERR.clear()
+            try:
+                main(quiet=True)
+            except Exception as e:
+                print('한 바퀴 오류', type(e).__name__)
+            if time.time() + 75 > END:
+                break
+            time.sleep(60)
+        print('이번 실행 끝')
+    else:
+        main()
