@@ -431,6 +431,30 @@ def may_talk(c, st, acc_id, root=None):
     return bool(w) and WORLD_OF.get(acc_id) == w
 
 
+CHAR_REL = {}                                       # 캐릭터 계정 → 그 캐릭터 설정의 '관계' 글 (서로 아는지 볼 때)
+
+
+def knows(c, st, acc_id, wd):
+    """친분: 내 '관계' 에 상대 아이디가 있거나, 상대 캐릭터 '관계' 에 내 아이디가 있거나,
+    세계관 관계 · 러브라인 한 줄에 둘이 같이 나오거나, 세계관 프로필 호칭에서 서로를 부름"""
+    a = who(st, acc_id)
+    h, me_h = str((a or {}).get('handle') or '').lower(), str(c.get('handle') or '').lower()
+    if not h or not me_h:
+        return False
+    at = lambda x: re.compile(r'(?<![a-z0-9._])@' + re.escape(x) + r'(?![a-z0-9._])', re.I)
+    if at(h).search(c.get('relations') or '') or at(me_h).search(CHAR_REL.get(acc_id) or ''):
+        return True
+    if any(at(h).search(ln) and at(me_h).search(ln) for ln in str((wd or {}).get('rels') or '').splitlines()):
+        return True
+    for x in (wd or {}).get('profs') or []:
+        if not isinstance(x, dict):
+            continue
+        xh = str(x.get('h') or '').lower().lstrip('@')
+        if (xh == me_h and at(h).search(str(x.get('calls') or ''))) or (xh == h and at(me_h).search(str(x.get('calls') or ''))):
+            return True
+    return False
+
+
 def label(a):
     return f"{a.get('name') or a.get('handle') or '누군가'}(@{a.get('handle') or '?'})"
 
@@ -586,6 +610,9 @@ def run_char(c, worlds):
     nc = 0
     for p in fresh[:10]:
         newest = max(newest, ts(p.get('at')))
+        pa_ = who(st, p.get('account'))
+        if is_char(pa_) and not knows(c, st, p.get('account'), wd):
+            continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (모르는 캐릭터한테 무턱대고 안 누름)
         if not any(l.get('account') == me for l in p.get('likes') or []):
             acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
         if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < SPONT_P and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont'}):
@@ -692,6 +719,8 @@ def main(quiet=False):
     worlds = rpc('zu_work_worlds') or {}
     WORLD_OF.clear()
     WORLD_OF.update({x['account']: x.get('world_id') for x in chars if x.get('world_id')})
+    CHAR_REL.clear()
+    CHAR_REL.update({x['account']: x.get('relations') or '' for x in chars})
     try:                                            # t · cotalk 캐릭터가 고른 세계관도 (같은 세계관끼리면 먼저 말 걸 수 있게)
         WORLD_OF.update({k: v for k, v in (rpc('zu_work_accworlds') or {}).items() if v and k not in WORLD_OF})
     except Exception:

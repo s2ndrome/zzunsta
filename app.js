@@ -314,8 +314,16 @@
             box.innerHTML = '<p class="empty">' + (e.status === 404 ? '서버에 이 기능이 아직 없어요. SQL 복사 페이지를 새로고침해서 새로 복사한 뒤 다시 Run 해 주세요 (Run 하고 1분쯤 뒤에 생겨요)' : '못 불러왔어요 (' + esc(String(e.status || e.code || '')) + '). 잠시 뒤 다시 열어 주세요') + '</p>';
             return;
         }
+        var wl = []; try { wl = ((await rpc('zz_worlds', {})) || {}).list || []; } catch (e) {}
         box = $('#psBox'); if (!box || box.dataset.ck !== ck) return; d = d || {};
-        box.innerHTML = '<label class="row"><span class="rt"><b>소개 공유하기</b><small>' + (d.world ? '지금 고른 세계관 사람들에게' : '세계관을 고르면 그 세계관 사람들에게') + '</small></span><input type="checkbox" class="sw" id="psS"' + (d.share ? ' checked' : '') + '></label>' +
+        var wn = (wl.filter(function (w) { return String(w.id) === String(d.world); })[0] || {}).name || '';
+        var stat = function () {
+            var on = $('#psS') && $('#psS').checked, el = $('#psStat'); if (!el) return;
+            el.className = 'ps-stat' + (on && !d.world ? ' warn' : on ? ' on' : '');
+            el.textContent = !d.world ? (on ? '공유를 켰지만 이 계정이 고른 공용 세계관이 없어서 아무도 못 봐요. 위에서 세계관을 고르고 저장해 주세요' : '이 계정이 고른 공용 세계관이 없어요. 세계관을 고르고 저장해야 공유돼요')
+                : on ? '\u2018' + (wn || '세계관') + '\u2019 사람들에게 공유 중' : '\u2018' + (wn || '세계관') + '\u2019 에 공유 안 함 (나만 봐요)';
+        };
+        box.innerHTML = '<label class="row"><span class="rt"><b>소개 공유하기</b><small id="psStat"></small></span><input type="checkbox" class="sw" id="psS"' + (d.share ? ' checked' : '') + '></label>' +
             '<div class="pf-2"><label class="fld"><span>이름</span><input id="psN" maxlength="40" value="' + esc(d.name || '') + '" placeholder="세계관 안에서의 이름"></label><label class="fld"><span>나이</span><input id="psA" maxlength="20" value="' + esc(d.age || '') + '" placeholder="예: 24"></label></div>' +
             '<label class="fld"><span>소개</span><textarea id="psP" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea></label>' +
             '<label class="fld"><span>호칭 (남을 부르는 말)</span><textarea id="psC" rows="2" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠">' + esc(d.calls || '') + '</textarea></label>' +
@@ -325,11 +333,14 @@
             try {
                 await rpc('zz_prof_save', { ck: ck, sh: $('#psS').checked, nm: $('#psN').value.trim(), ag: $('#psA').value.trim(), pr: $('#psP').value.trim(), cl: $('#psC').value.trim() });
                 fields().forEach(function (e) { if (/^ps/.test(e.id)) e.defaultValue = e.value; });
-                if (!quiet) toast($('#psS').checked ? '소개를 공유했어요' : '저장했어요 (공유 안 함)');
+                if (!quiet) toast(!$('#psS').checked ? '저장했어요 (공유 안 함)' : d.world ? '\u2018' + (wn || '세계관') + '\u2019 에 소개를 공유했어요' : '저장했어요. 세계관을 골라야 보여요', 2400);
             } catch (e) { toast('저장을 못 했어요. 서버 규칙(SQL)을 다시 실행해 주세요', 2800); }
         };
         $('#psGo').onclick = function () { save(); };
-        $('#psS').onchange = function () { save(); };
+        $('#psS').onchange = function () { stat(); save(); };
+        stat();
+        var wsel = $('#chW') || $('#eW');
+        if (wsel) wsel.addEventListener('change', function () { var el = $('#psStat'); if (el && String(wsel.value || '') !== String(d.world || '')) { el.className = 'ps-stat warn'; el.textContent = '세계관을 바꿨어요. 저장(완료)을 눌러야 새 세계관에 공유돼요'; } });
         var l = $('#psL'); if (l) l.onclick = async function () {
             try {
                 var r = await rpc('zz_world_people', { wid: d.world }) || {}, pp = r.people || [];
