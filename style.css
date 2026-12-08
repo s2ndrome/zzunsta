@@ -447,8 +447,8 @@ body[data-view="guide"] {
 .gq-a { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
 .gq.open .gq-a { grid-template-rows: 1fr; }
 .gq-a > div { overflow: hidden; padding: 0 16px 0 43px; }
-.gq.open .gq-a > div { padding-bottom: 13px; }
-.gq-a p { margin: 0 0 7px; color: var(--sub); font-size: 12.5px; line-height: 1.55; }
+.gq.open .gq-a > div { padding: 4px 16px 16px 43px; }
+.gq-a p { margin: 0 0 12px; color: var(--sub); font-size: 12.5px; line-height: 1.7; }
 .gq-a p:last-child { margin-bottom: 0; }
 .gq-a b { color: var(--fg); font-weight: 600; }
 .gdp-foot { text-align: center; margin-top: 22px; }
