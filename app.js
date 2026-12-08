@@ -436,6 +436,8 @@
         el.addEventListener('blur', function () { setTimeout(close, 150); });
         el.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
     }
+    var lastSend = { k: '', t: 0 };
+    function twice(k) { var n = Date.now(); if (lastSend.k === k && n - lastSend.t < 2500) return true; lastSend = { k: k, t: n }; return false; }   // 같은 걸 연달아 두 번 보내는 것 막기
     function postById(id) { return ((st && st.posts) || []).filter(function (p) { return p.id === id; })[0]; }
     function bindPosts(root) {
         $$('[data-like]', root).forEach(function (b) { b.onclick = function () { toggleLike(b.dataset.like); }; });
@@ -491,7 +493,7 @@
         $$('[data-cdel]', m).forEach(function (b) { b.onclick = async function () { if (!confirm('댓글을 지울까요?')) return; try { await act([{ t: 'del_comment', lid: b.dataset.cdel }]); } catch (e) { toast('못 지웠어요'); } load(true); }; });
         if ($('#rtoX')) $('#rtoX').onclick = function () { replyTo = null; render(); };
         var send = async function () {
-            var v = $('#cIn').value.trim(), c = cur(); if (!v || !c) return;
+            var v = $('#cIn').value.trim(), c = cur(); if (!v || !c || twice('c|' + p.id + '|' + c.id + '|' + v)) return;
             var lid = uid(), rt = replyTo ? replyTo.id : '';
             p.comments = (p.comments || []).concat([{ id: lid, lid: lid, account: c.id, text: v, at: new Date().toISOString(), mine: true, reply_to: rt }]);
             replyTo = null; render();
@@ -514,7 +516,7 @@
         $('#nPick').onclick = function () { $('#nFile').click(); };
         $('#nFile').onchange = async function () { var f = this.files[0]; if (!f) return; try { var t = $('#nTx').value; newImg = await shrink(f, 1440); render(); $('#nTx').value = t; } catch (e) { toast('사진을 못 읽었어요'); } };
         $('#nGo').onclick = async function () {
-            var t = $('#nTx').value.trim(); if (!t && !newImg) return toast('사진이나 글을 넣어 주세요');
+            var t = $('#nTx').value.trim(); if (!t && !newImg) return toast('사진이나 글을 넣어 주세요'); if (this.disabled) return;
             this.disabled = true;
             try { await act([{ t: 'post', ckey: c.ckey, lid: uid(), text: t, image: newImg || undefined }]); newImg = ''; toast('올렸어요'); tab('home'); load(true); }
             catch (e) { this.disabled = false; toast('못 올렸어요. 잠시 뒤 다시 해 주세요', 2200); }
@@ -1005,7 +1007,7 @@
         bindCommon();
         var dmt = $('.dmt'); window.scrollTo(0, document.body.scrollHeight);
         var send = async function () {
-            var v = $('#dIn').value.trim(); if (!v) return;
+            var v = $('#dIn').value.trim(); if (!v || twice('d|' + view.me + '|' + view.to + '|' + v)) return;
             var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: view.to, text: v, created_at: new Date().toISOString(), pend: 1 };
             dmLocal.push(d); render(); $('#dIn').focus();
             try { await act([{ t: 'dm', ckey: my.ckey, to: view.to, text: v, lid: lid }]); } catch (e) { toast('못 보냈어요', 2000); }
