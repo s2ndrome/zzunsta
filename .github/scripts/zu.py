@@ -598,6 +598,7 @@ def run_char(c, worlds):
     st = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
     wd = (worlds.get(str(c.get('world_id'))) or {}) if c.get('world_id') else {}
     world = wd.get('text', '')
+    own = {a['id'] for a in st.get('accounts') or [] if not is_char(a)}     # 이 캐릭터 주인의 유저 계정들 (zzunsta · t · cotalk)
     sysp = system_for(c, world, wd.get('rels', ''), wd.get('profs'))
     acts, newest, posted = [], seen, False
     _refs = []
@@ -704,7 +705,9 @@ def run_char(c, worlds):
                 break
             a = who(st, cm.get('account'))
             uk = 'spont:' + me if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
-            if not rpc('zu_use', {'o': o, 'k': uk}):
+            if cm.get('account') in own:
+                uk = ''                             # 주인이 단 댓글엔 한도 없이 계속 답글
+            elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
             q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
                  '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
@@ -712,15 +715,17 @@ def run_char(c, worlds):
             t = str((r or {}).get('text') or '').strip()[:1000]
             if not t:
                 keep_from(cm.get('at'))
-                unuse(o, uk)
+                if uk:
+                    unuse(o, uk)
             if t:
-                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk]})
+                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk] if uk else []})
 
     # 2-1) 나를 @태그한 게시물 · 댓글 → 꼭 댓글 달러 감
     tag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
     tagged, went = [], set()
     for p in posts:
         mycm = [cm for cm in p.get('comments') or [] if cm.get('account') == me]
+        myids = {x.get('id') for x in mycm}
         if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm and not is_char(who(st, p.get('account'))):
             tagged.append((ts(p.get('at')), p, None))
         for cm in p.get('comments') or []:
@@ -728,6 +733,9 @@ def run_char(c, worlds):
                     and cm.get('id') not in replied and not (p.get('account') == me) and len(mycm) < 6
                     and may_talk(c, st, cm.get('account'), root_of(p, cm) or p.get('account'))):
                 tagged.append((ts(cm.get('at')), p, cm))
+            elif (cm.get('account') in own and ts(cm.get('at')) > seen and cm.get('id') not in replied and p.get('account') != me
+                    and (cm.get('reply_to') in myids or mycm)):
+                tagged.append((ts(cm.get('at')), p, cm))     # 주인이 남의 게시물에서 나한테 단 댓글 · 내가 댓글 단 게시물의 새 댓글 → 개수 제한 없이 계속 답글
     tagged.sort(key=lambda x: x[0])
     for i, (at, p, cm) in enumerate(tagged):
         newest = max(newest, at)
@@ -737,23 +745,25 @@ def run_char(c, worlds):
             for x in tagged[i:]:
                 keep_from(x[0].isoformat())
             break
-        if not rpc('zu_use', {'o': o, 'k': 'comment'}):
+        mine_u = bool(cm) and cm.get('account') in own
+        if not mine_u and not rpc('zu_use', {'o': o, 'k': 'comment'}):
             break
         pa = who(st, p.get('account'))
         thread = '\n'.join(label(who(st, x.get('account'))) + ': ' + (x.get('text') or '') for x in (p.get('comments') or [])[-8:])
         q = (f"# {label(pa)} 의 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n" +
              (f"# 댓글들 (오래된 것부터)\n{thread}\n\n" if thread else '') +
-             (f"# 너를 태그한 댓글\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n너를 태그한 이 댓글에 짧은 답글 하나." if cm else
+             (f"# {'너에게 단 댓글 (주인)' if mine_u else '너를 태그한 댓글'}\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n이 댓글에 짧은 답글 하나." if cm else
               '# 할 일\n이 게시물 글에 네가 태그됐어. 게시물에 짧은 댓글 하나.') +
              '\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
         r = parse(gemini(sysp, q))
         t = str((r or {}).get('text') or '').strip()[:1000]
         if not t:
             keep_from(at.isoformat())
-            unuse(o, 'comment')
+            if not mine_u:
+                unuse(o, 'comment')
             continue
         went.add(p['id'])
-        x = {'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']}
+        x = {'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [] if mine_u else ['comment']}
         if cm:
             x['reply_to'] = cm['id']
         acts.append(x)
