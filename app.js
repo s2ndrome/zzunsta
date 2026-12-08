@@ -378,14 +378,59 @@
         var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + rich(c.text) + trUI(c.text, c.tr, 'tr') + '</p>'; }).join('');
         return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<span>' + esc(a.handle || '') + (a.private ? ic('lock', 'tiny') : '') + '<small>' + when(p.at) + '</small></span></button>' +
             (p.mine ? hb('more', 'data-pmore="' + esc(p.id) + '"', '더보기') : '') + '</header>' + media +
-            '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<span class="n">' + nl + '</span>' : '') +
+            '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<button type="button" class="n" data-likers="' + esc(p.id) + '">' + nl + '</button>' : '') +
             hb('chat', 'data-open="' + esc(p.id) + '"', '댓글') + (nc ? '<span class="n">' + nc + '</span>' : '') + '</div>' +
             cap + (nc > 2 && !full ? '<button type="button" class="more-c" data-open="' + esc(p.id) + '">댓글 ' + nc + '개 모두 보기</button>' : '') + prev +
             '<p class="when"></p></article>';
     }
+    function likersSheet(pid) {      // 마음 누른 사람
+        var p = postById(pid); if (!p) return;
+        var l = (p.likes || []).map(function (x) { return acc[x.account]; }).filter(Boolean);
+        sheet('마음', '<div class="page">' + (l.length ? l.map(function (a) { return '<button type="button" class="li" data-lk="' + esc(a.id) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle || '') + '</b><small>' + esc(a.name || '') + '</small></span></button>'; }).join('') : '<p class="empty">아직 없어요</p>') + '</div>');
+        $$('[data-lk]', $('#sheetBody')).forEach(function (b) { b.onclick = function () { closeSheet(); go({ p: 'prof', id: b.dataset.lk }); }; });
+    }
+    // @아이디 태그: 글 · 댓글 칸에서 @ 를 치면 아이디 고르기
+    function atMention(el) {
+        if (!el || el._at) return; el._at = 1;
+        var box = $('.at-pick'); if (!box) { box = document.createElement('div'); box.className = 'at-pick'; box.hidden = true; document.body.appendChild(box); }
+        var T = null, qn = 0;
+        var word = function () { var v = el.value.slice(0, el.selectionStart || 0), m = /(^|[\s(])@([a-z0-9._가-힣]{0,30})$/i.exec(v); return m ? m[2].toLowerCase() : null; };
+        var close = function () { box.hidden = true; };
+        var put = function (h) {
+            var pos = el.selectionStart || 0, v = el.value, st0 = v.slice(0, pos).replace(/@([a-z0-9._가-힣]{0,30})$/i, '@' + h + ' ');
+            el.value = st0 + v.slice(pos).replace(/^\s+/, ''); el.focus(); el.setSelectionRange(st0.length, st0.length); close();
+            el.dispatchEvent(new Event('input'));
+        };
+        var show = function (list) {
+            if (!list.length) return close();
+            box.innerHTML = list.slice(0, 6).map(function (a) { return '<button type="button" class="li" data-ah="' + esc(a.handle) + '">' + av(a, 'sm') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></button>'; }).join('');
+            paintImgs(box);
+            var r = el.getBoundingClientRect(), up = r.top > window.innerHeight / 2;
+            box.style.left = Math.max(8, r.left) + 'px'; box.style.width = Math.min(window.innerWidth - 16, Math.max(240, r.width)) + 'px';
+            if (up) { box.style.top = ''; box.style.bottom = (window.innerHeight - r.top + 6) + 'px'; } else { box.style.bottom = ''; box.style.top = (r.bottom + 6) + 'px'; }
+            box.hidden = false;
+            $$('[data-ah]', box).forEach(function (b) { b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { put(b.dataset.ah); }; });
+        };
+        el.addEventListener('input', function () {
+            var w = word(); if (w === null) return close();
+            var seen = {}, loc = Object.keys(acc).map(function (k) { return acc[k]; }).filter(function (a) { var h = String(a.handle || '').toLowerCase(); if (!h || seen[h] || (w && h.indexOf(w) < 0 && String(a.name || '').toLowerCase().indexOf(w) < 0)) return false; seen[h] = 1; return true; });
+            loc.sort(function (a, b) { return (String(a.handle).toLowerCase().indexOf(w) === 0 ? 0 : 1) - (String(b.handle).toLowerCase().indexOf(w) === 0 ? 0 : 1); });
+            show(loc);
+            clearTimeout(T);
+            if (w.length >= 1) T = setTimeout(async function () {
+                var n = ++qn, r = []; try { r = await rpc('zz_search', { q: w }) || []; } catch (e) {}
+                if (n !== qn || word() !== w) return;
+                r.forEach(function (a) { var h = String(a.handle || '').toLowerCase(); if (h && !seen[h]) { seen[h] = 1; loc.push(a); } });
+                show(loc);
+            }, 250);
+        });
+        el.addEventListener('blur', function () { setTimeout(close, 150); });
+        el.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    }
     function postById(id) { return ((st && st.posts) || []).filter(function (p) { return p.id === id; })[0]; }
     function bindPosts(root) {
         $$('[data-like]', root).forEach(function (b) { b.onclick = function () { toggleLike(b.dataset.like); }; });
+        $$('[data-likers]', root).forEach(function (b) { b.onclick = function () { likersSheet(b.dataset.likers); }; });
         $$('[data-dbl]', root).concat($$('.pm img', root)).forEach(function (e) {
             var last = 0; e.addEventListener('click', function () { var n = Date.now(); if (n - last < 320) { var pid = e.closest('[data-pid]').dataset.pid; var p = postById(pid); if (p && !liked(p)) toggleLike(pid); } last = n; });
         });
@@ -444,7 +489,8 @@
             try { await act([{ t: 'comment', ckey: c.ckey, post: p.id, lid: lid, text: v, reply_to: rt }]); } catch (e) { toast('댓글을 못 달았어요', 2000); }
             load(true);
         };
-        $('#cGo').onclick = send; $('#cIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) send(); };
+        $('#cGo').onclick = send; $('#cIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing && ($('.at-pick:not([hidden])') ? 0 : 1)) send(); };
+        atMention($('#cIn'));
     }
 
     // ---- 새 게시물
@@ -455,7 +501,7 @@
         m.innerHTML = '<div class="new"><button type="button" class="acc-pick" data-accs="1">' + av(c, 'sm') + '<b>' + esc(c ? c.handle : '') + '</b>' + ic('down', 'tiny') + '</button>' +
             '<button type="button" class="n-img" id="nPick">' + (newImg ? '<img src="data:image/jpeg;base64,' + newImg + '" alt="">' : '<span>' + ic('img') + '사진 고르기 (없으면 글만)</span>') + '</button><input type="file" id="nFile" accept="image/*" hidden>' +
             '<textarea id="nTx" rows="5" maxlength="2000" placeholder="문구를 입력하세요…"></textarea></div>';
-        bindCommon();
+        bindCommon(); atMention($('#nTx'));
         $('#nPick').onclick = function () { $('#nFile').click(); };
         $('#nFile').onchange = async function () { var f = this.files[0]; if (!f) return; try { var t = $('#nTx').value; newImg = await shrink(f, 1440); render(); $('#nTx').value = t; } catch (e) { toast('사진을 못 읽었어요'); } };
         $('#nGo').onclick = async function () {

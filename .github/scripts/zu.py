@@ -473,6 +473,47 @@ def run_char(c, worlds):
             if t:
                 acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']})
 
+    # 2-1) 나를 @태그한 게시물 · 댓글 → 꼭 댓글 달러 감
+    tag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
+    tagged, went = [], set()
+    for p in posts:
+        mycm = [cm for cm in p.get('comments') or [] if cm.get('account') == me]
+        if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm:
+            tagged.append((ts(p.get('at')), p, None))
+        for cm in p.get('comments') or []:
+            if (cm.get('account') != me and ts(cm.get('at')) > seen and tag.search(cm.get('text') or '')
+                    and cm.get('id') not in replied and not (p.get('account') == me) and len(mycm) < 6):
+                tagged.append((ts(cm.get('at')), p, cm))
+    tagged.sort(key=lambda x: x[0])
+    for i, (at, p, cm) in enumerate(tagged):
+        newest = max(newest, at)
+        if not c.get('auto_reply', True):
+            continue
+        if i >= MAX_CMTS or time.time() > DEADLINE:
+            for x in tagged[i:]:
+                keep_from(x[0].isoformat())
+            break
+        if not rpc('zu_use', {'o': o, 'k': 'comment'}):
+            break
+        pa = who(st, p.get('account'))
+        thread = '\n'.join(label(who(st, x.get('account'))) + ': ' + (x.get('text') or '') for x in (p.get('comments') or [])[-8:])
+        q = (f"# {label(pa)} 의 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n" +
+             (f"# 댓글들 (오래된 것부터)\n{thread}\n\n" if thread else '') +
+             (f"# 너를 태그한 댓글\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n너를 태그한 이 댓글에 짧은 답글 하나." if cm else
+              '# 할 일\n이 게시물 글에 네가 태그됐어. 게시물에 짧은 댓글 하나.') +
+             '\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
+        r = parse(gemini(sysp, q))
+        t = str((r or {}).get('text') or '').strip()[:1000]
+        if not t:
+            keep_from(at.isoformat())
+            unuse(o, 'comment')
+            continue
+        went.add(p['id'])
+        x = {'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']}
+        if cm:
+            x['reply_to'] = cm['id']
+        acts.append(x)
+
     # 3) 친구 새 게시물: 마음 + 가끔 댓글
     fresh = [p for p in posts if p.get('account') != me and ts(p.get('at')) > seen]
     nc = 0
@@ -480,7 +521,7 @@ def run_char(c, worlds):
         newest = max(newest, ts(p.get('at')))
         if not any(l.get('account') == me for l in p.get('likes') or []):
             acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
-        if c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
+        if p['id'] not in went and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
             nc += 1
             a = who(st, p.get('account'))
             q = (f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
