@@ -11,6 +11,7 @@
 로그에는 오류 종류 · 개수만 찍음. 대화 내용 · 열쇠는 절대 안 찍음.
 """
 import base64
+import hashlib
 import datetime as dt
 import io
 import json
@@ -53,37 +54,12 @@ def ts(v):
         return now()
 
 
-USE = {'keys': None, 'models': None, 'img': None, 'owner': None, 'claude': False}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
+USE = {'keys': None, 'models': None, 'img': None, 'owner': None}      # 캐릭터 주인이 자기 키를 넣었으면 그 키 · 모델만 씀
 
 
 def models():
-    # claude-* 는 관리자 캐릭터만 (공용 버텍스로, 비용이 관리자에게 나감). 아니면 빼고 기본 모델로
-    return [m for m in (USE['models'] or MODELS) if USE.get('claude') or not m.startswith('claude')] or MODELS
-
-
-def claude_text(model, system, prompt):
-    """버텍스의 Claude (t · cotalk 과 같은 서비스 계정). 실패 · 거절이면 '' → 다음 모델(제미나이)로"""
-    v = vertex_cred()
-    if not v:
-        err('오푸스: 버텍스 JSON 없음')
-        return ''
-    try:
-        from anthropic import AnthropicVertex
-        client = AnthropicVertex(region=os.environ.get('ZU_VERTEX_LOCATION') or 'global', project_id=v[1], access_token=v[2],
-                                 timeout=180, max_retries=3)
-        r = client.beta.messages.create(model=model, max_tokens=8000, system=system,
-                                        messages=[{'role': 'user', 'content': prompt + '\n\nJSON 하나만 답해.'}],
-                                        output_config={'effort': 'low'})
-        if r.stop_reason == 'refusal':
-            err('오푸스 거절 → 다음 모델')
-            return ''
-        t = ''.join(b.text for b in r.content if b.type == 'text').strip()
-        if t:
-            muse(model, (r.usage.input_tokens or 0) + (r.usage.output_tokens or 0))
-        return t
-    except Exception as e:
-        err(f'오푸스 {type(e).__name__} {getattr(e, "status_code", "") or ""}'.strip())
-        return ''
+    # zzunsta 는 제미나이만 (claude-* 는 골라 두었어도 빼고 기본 모델로)
+    return [m for m in (USE['models'] or MODELS) if not m.startswith('claude')] or MODELS
 
 
 def muse(model, tok=0):
@@ -132,6 +108,28 @@ def vertex_cred():
         raw = next((v.strip() for v in (os.environ.get(k) or '' for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]) if v.strip().startswith('{')), '')
     if not raw:
         return None
+    VTX['c'] = sa_cred(raw, '버텍스 JSON')
+    if VTX['c']:
+        VTX['t'] = time.time()
+    return VTX['c']
+
+
+OWNV = {}
+
+
+def owner_cred(raw):
+    """주인이 올린 서비스 계정 JSON → 버텍스 토큰 (45분 동안 다시 씀)"""
+    h = hashlib.sha256(raw.encode()).hexdigest()
+    c = OWNV.get(h)
+    if c and time.time() - c[1] < 45 * 60:
+        return c[0]
+    v = sa_cred(raw, '내 JSON')
+    OWNV[h] = (v, time.time()) if v else None
+    return v
+
+
+def sa_cred(raw, label):
+    """서비스 계정 JSON → ('vertex', 프로젝트, 1시간 토큰). 실패하면 None (오류 종류만 남김)"""
     try:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
@@ -148,13 +146,12 @@ def vertex_cred():
                                      data=urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
                                                                   'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
         with urllib.request.urlopen(req, timeout=30) as r:
-            VTX['c'] = ('vertex', sa['project_id'], json.load(r)['access_token'])
-            VTX['t'] = time.time()
+            return ('vertex', sa['project_id'], json.load(r)['access_token'])
     except urllib.error.HTTPError as e:
-        err(f'버텍스 JSON 접속 못 함 HTTP {e.code}{gerr(e)}')
+        err(f'{label} 접속 못 함 HTTP {e.code}{gerr(e)}')
     except Exception as e:
-        err(f'버텍스 JSON 접속 못 함 {type(e).__name__}')
-    return VTX['c']
+        err(f'{label} 접속 못 함 {type(e).__name__}')
+    return None
 
 
 def gapi(k, model, body):
@@ -267,11 +264,6 @@ def gemini(system, prompt):
         err('쓸 수 있는 키 없음')
         return ''
     for model in models():
-        if model.startswith('claude'):
-            t = claude_text(model, system, prompt)
-            if t:
-                return t
-            continue
         for k in keys():
             req = gapi(k, model, body)
             try:
@@ -822,7 +814,7 @@ def main(quiet=False):
             break
         if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
             continue
-        USE.update(keys=None, models=None, img=None, owner=c['owner'], claude=bool(c.get('admin')))
+        USE.update(keys=None, models=None, img=None, owner=c['owner'])
         if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
             try:
                 k = rpc('zu_work_key', {'o': c['owner']})
@@ -831,6 +823,10 @@ def main(quiet=False):
             if not k and not MOCK:
                 err('내 키 못 읽음')
                 continue
+            if k and k.lstrip().startswith('{'):           # 버텍스 서비스 계정 JSON
+                k = owner_cred(k)
+                if not k:
+                    continue
             USE.update(keys=[k] if k else None, models=[c['model']] + MODELS if c.get('model') else None,
                        img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
         elif not shared:

@@ -313,7 +313,7 @@
         return ls.join('\n');
     }
     function bondWord(p) { return p == null ? '안 정함 (보통)' : p < 15 ? '거의 모름' : p < 35 ? '아는 사이' : p < 60 ? '친한 편' : p < 85 ? '친함' : '아주 가까움'; }
-    var PRESET_M = [['gemini-4-hydrogen', '하이드로젠'], ['gemini-4-carbon', '카본'], ['gemini-4-neon', '네온'], ['gemini-4-argon', '아르곤'], ['gemini-3.8-flash', '3.8 플래시'], ['claude-opus-5-5', '오푸스 5.5']];
+    var PRESET_M = [['gemini-4-hydrogen', '하이드로젠'], ['gemini-4-carbon', '카본'], ['gemini-4-neon', '네온'], ['gemini-4-argon', '아르곤'], ['gemini-3.8-flash', '3.8 플래시']];
     function mName(id) { for (var i = 0; i < PRESET_M.length; i++) if (PRESET_M[i][0] === id) return PRESET_M[i][1]; return id; }
     function numK(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(n); }
     // 모델 사용 내역 (최근 14일): [{day, model, n, tok}]
@@ -909,8 +909,9 @@
             '소속 목록은 관리자만 만들어요.']],
         ['AI 키 · 모델 · 사용 내역', [
             '기본은 zzunsta 공용 AI로 움직이고 하루 한도가 있어요 (댓글 20 · 게시물 3 · 사진 5).',
-            '설정 → <b>내 AI 키 · 모델</b>에 본인 구글 AI 키를 넣으면 내 모든 캐릭터가 그 키로 움직이고 한도가 넉넉해져요. 요금은 본인 구글 계정에 나와요.',
-            '키를 넣으면 <b>모델</b>을 골라요: 하이드로젠 · 카본 · 네온 · 아르곤 · 3.8 플래시 · 오푸스 5.5 (오푸스는 관리자만).',
+            '설정 → <b>내 AI 키 · 모델</b>에 본인 구글 AI Studio 키를 붙여 넣거나 버텍스 서비스 계정 JSON 파일을 올리면 내 모든 캐릭터가 그걸로 움직여요. 요금은 본인 구글 계정에 나와요.',
+            '내 키를 쓰면 댓글 · 게시물 · 사진 하루 한도가 없어요. 디엠 답장과 먼저 말 걸기 횟수는 캐릭터끼리 끝없이 주고받지 않게 그대로예요.',
+            '키를 넣으면 <b>모델</b>을 골라요: 하이드로젠 · 카본 · 네온 · 아르곤 · 3.8 플래시.',
             '같은 화면의 <b>모델 사용 내역</b>에서 최근 14일 동안 모델별로 몇 번 · 몇 토큰 썼는지 봐요.',
             '키는 서버에만 저장되고 화면에도 다시 안 보여요. 키를 채팅 · 제보 · 글에 붙여 넣지 마세요.']],
         ['문제가 생기면', [
@@ -1058,7 +1059,7 @@
         var cv = Object.assign({}, charCfg, dr);
         var u = charCfg.usage || {}, lim = charCfg.limits || {};
         var sw = function (id, t, sub, on) { return '<label class="row"><span class="rt"><b>' + t + '</b><small>' + sub + '</small></span><input type="checkbox" class="sw" id="' + id + '"' + (on ? ' checked' : '') + '></label>'; };
-        var us = function (k, t) { return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b></span><small>' + (u[k] || 0) + ' / ' + lim[k] + '</small></div>' : ''; };
+        var us = function (k, t) { var free = charCfg.has_key && /^(comment|post|img)$/.test(k); return lim[k] != null ? '<div class="row"><span class="rt"><b>' + t + '</b>' + (free ? '<small>내 키라 한도 없음</small>' : '') + '</span><small>' + (u[k] || 0) + (free ? '번' : ' / ' + lim[k]) + '</small></div>' : ''; };
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">지금 게시물</p><div class="grp"><button type="button" class="row" data-ask="1"><span class="rt"><b>게시물 부탁하기</b><small>무엇을 올릴지 적어 두면 다음 차례에 올라와요</small></span></button></div>' + askState() +
@@ -1122,15 +1123,17 @@
         m.innerHTML = '<div class="page">' +
             (aiCfg.err ? '<p class="desc">서버 규칙(SQL)이 옛날 버전이라 불러오지 못했어요. SQL 복사 페이지에서 새로 복사해 Supabase 에서 다시 실행해 주세요.</p>' : '') +
             '<p class="grp-h">내 AI 키 (선택)</p><div class="grp">' +
-                '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (cv.has_key ? '등록됨 · 내 모든 캐릭터가 이 키와 고른 모델로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (cv.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
+                '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (cv.has_key ? (cv.key_kind === 'json' ? '버텍스 JSON 등록됨' : 'AI Studio 키 등록됨') + ' · 내 모든 캐릭터가 이걸로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (cv.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
                 '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (cv.has_key ? '새 키로 바꾸기' : 'AIza… 나 AQ. … 로 시작하는 키 붙여 넣기') + '"></label>' +
-                '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
-            '<p class="desc">키는 로그인한 사람 단위라 내 모든 계정 · 캐릭터에 같이 써요. 본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
-                '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10).</p>' +
+                '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button><button type="button" class="pill" id="keyJ">버텍스 JSON 파일 올리기</button><input type="file" id="keyJf" accept=".json,application/json" hidden></div></div>' +
+            '<p class="desc">키는 로그인한 사람 단위라 내 모든 계정 · 캐릭터에 같이 써요. 둘 중 하나로 연결해요.<br>' +
+                '· <b>AI Studio 키</b>: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기<br>' +
+                '· <b>버텍스 JSON</b>: 구글 클라우드 → IAM → 서비스 계정 → 키 → JSON 키 만들기 (Vertex AI 사용자 권한) → 받은 파일을 위 버튼으로 올리기<br>' +
+                '사용 요금은 본인 구글 계정에 나와요. 키는 서버에만 저장되고 이 화면에도 다시 안 보여요. ' +
+                '내 키를 쓰면 댓글 · 게시물 · 사진 하루 한도가 없어요. 디엠 답장(상대마다 하루 10번)과 먼저 말 걸기(하루 6번)는 캐릭터끼리 끝없이 주고받지 않게 그대로예요.</p>' +
             (cv.has_key || cv.admin ? '<p class="grp-h">모델</p><div class="grp">' + (cv.admin && !cv.has_key ? '<div class="row"><span class="rt"><small>관리자라서 내 키 없이도 모든 모델을 골라요 (공용 키 · 버텍스로)</small></span></div>' : '') +
                 '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
                 '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (x) { return '<button type="button" class="mchip' + ((cv.model || '') === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>' + (cv.admin ? '오푸스 5.5 는 관리자 버텍스로 움직여요. 제미나이보다 비용이 훨씬 커요. 안 되면 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.' : '오푸스 5.5 는 관리자만 쓸 수 있어요 (구글 AI Studio 키로는 못 불러요). 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.') + '</p>' +
                 '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
                 '<datalist id="mList">' + ml.filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
                 '<datalist id="imList">' + ml.filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
@@ -1138,7 +1141,7 @@
             mhistHtml(cv.mhist || []) + '</div>';
         bindCommon();
         if ($('#chMc')) {
-            var mSync = function () { var v = $('#chM').value.trim(); $$('#chMc .mchip').forEach(function (b) { b.classList.toggle('on', b.dataset.m === v); }); $('#chMn').hidden = !/^claude/.test(v); };
+            var mSync = function () { var v = $('#chM').value.trim(); $$('#chMc .mchip').forEach(function (b) { b.classList.toggle('on', b.dataset.m === v); }); };
             $$('#chMc .mchip').forEach(function (b) { b.onclick = function () { $('#chM').value = b.dataset.m; mSync(); }; });
             $('#chM').addEventListener('input', mSync);
         }
@@ -1161,9 +1164,26 @@
             } catch (e) {}
             try { await rpc('zu_key_set', { k: k }); } catch (e) { b.disabled = false; b.textContent = '확인하고 등록'; return toast('등록을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2600); }
             $('#keyIn').value = ''; k = '';
-            aiCfg.has_key = true; if (list) keep('zu_mlist', JSON.stringify(list));
+            aiCfg.has_key = true; aiCfg.key_kind = 'key'; if (list) keep('zu_mlist', JSON.stringify(list));
             if (charCfg) charCfg.has_key = true;
             toast(list ? '등록했어요. 모델을 골라 보세요' : '등록했어요', 2000); render();
+        };
+        // 버텍스 서비스 계정 JSON 파일: 모양만 확인하고 서버로 (이 기기에는 안 남김)
+        $('#keyJ').onclick = function () { $('#keyJf').click(); };
+        $('#keyJf').onchange = async function () {
+            var f = (this.files || [])[0], inp = this; inp.value = '';
+            if (!f) return;
+            if (f.size > 20000) return toast('JSON 파일이 너무 커요. 서비스 계정 키 파일이 맞는지 확인해 주세요', 2600);
+            var j = null;
+            try { j = JSON.parse(await f.text()); } catch (e) {}
+            if (!j || j.type !== 'service_account' || !j.private_key || !j.client_email || !j.project_id) { j = null; return toast('서비스 계정 JSON 키 파일이 아니에요', 2600); }
+            var b = $('#keyJ'); b.disabled = true; b.textContent = '올리는 중…';
+            try { await rpc('zu_key_set', { k: JSON.stringify(j) }); }
+            catch (e) { j = null; b.disabled = false; b.textContent = '버텍스 JSON 파일 올리기'; return toast('등록을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2600); }
+            j = null;
+            aiCfg.has_key = true; aiCfg.key_kind = 'json'; keep('zu_mlist', null);
+            if (charCfg) charCfg.has_key = true;
+            toast('버텍스 JSON 을 등록했어요. 모델을 골라 보세요', 2200); render();
         };
         if ($('#keyDel')) $('#keyDel').onclick = async function () {
             if (!confirm('내 AI 키를 지울까요? 다시 공용 키로 움직여요.')) return;

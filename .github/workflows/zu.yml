@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 사진 줄이는 도구
-        run: pip install -q pillow cryptography 'anthropic[vertex]' >/dev/null 2>&1 || true
+        run: pip install -q pillow cryptography >/dev/null 2>&1 || true
       - name: 캐릭터들
         env:
           SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
