@@ -291,6 +291,7 @@
     }
     function draw() {
         var m = $('#main');
+        document.body.dataset.view = view.p || '';           // 설정 · 가이드 화면은 페이퍼로지 글꼴
         if (!sess()) { $('#nav').hidden = true; return renderLogin(m); }
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
