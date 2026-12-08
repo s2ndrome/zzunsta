@@ -1,0 +1,46 @@
+# 서버(Supabase)에 새 기능이 들어갔는지 확인 (손으로 한 번 돌림). 함수 이름과 응답 코드만 찍고 내용은 안 찍음
+name: check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 서버 함수 확인
+        env:
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          U = 'https://deduzyzoumbinwynwejz.supabase.co'
+          K = os.environ.get('SB_SERVICE', '').strip()
+          print('key', 'ok' if K else 'missing', len(K))
+          H = {'apikey': K, 'Content-Type': 'application/json'}
+          if K.startswith('eyJ'):
+              H['Authorization'] = 'Bearer ' + K
+          def call(path, body=None):
+              req = urllib.request.Request(U + path, data=None if body is None else json.dumps(body).encode(), method='GET' if body is None else 'POST', headers=H)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      return r.status, r.read()
+              except urllib.error.HTTPError as e:
+                  b = e.read()
+                  try:
+                      code = json.loads(b).get('code')
+                  except Exception:
+                      code = '?'
+                  return e.code, str(code).encode()
+          for fn, b in [('zu_work_worlds', {}), ('zu_work_accworlds', {}), ('zz_worlds', {}), ('zz_acc_world', {'ck': 'x', 'wid': None}),
+                        ('zz_prof_get', {'ck': 'x'}), ('zz_prof_save', {'ck': 'x', 'sh': False, 'nm': '', 'ag': '', 'pr': '', 'cl': ''}), ('zz_world_people', {'wid': 0}), ('bot_worlds', {'k': 'x'})]:
+              st, body = call('/rest/v1/rpc/' + fn, b)
+              extra = ''
+              if fn == 'zu_work_worlds' and st == 200:
+                  d = json.loads(body or b'{}') or {}
+                  extra = f" worlds={len(d)} has_rels={all('rels' in v for v in d.values())} has_profs={all('profs' in v for v in d.values())}"
+              print(fn, st, '' if st == 200 else body.decode()[:20], extra)
+          for t in ['acc_worlds', 'acc_profs', 'zu_worlds']:
+              st, body = call(f'/rest/v1/{t}?select=*&limit=0')
+              print('table', t, st, '' if st == 200 else body.decode()[:20])
+          PY
