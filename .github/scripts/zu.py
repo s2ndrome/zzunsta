@@ -183,7 +183,10 @@ def all_keys():
                 out.append(v)
     g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v) or re.fullmatch(r'AQ\.[A-Za-z0-9._-]{20,300}', v)]   # 구글 키 모양(AIza… · 새 모양 AQ.…)이 있으면 그것만
     v = vertex_cred()
-    VTX['all'] = ([v] if v else []) + (g or out)
+    # 공용은 버텍스만 씀 (AI Studio 공용 키는 안 씀). 개인 키는 위에서 따로
+    VTX['all'] = [v] if v else []
+    if not v:
+        err('버텍스 JSON 없음 · 공용 키(AI Studio)는 안 씀')
     return VTX['all']
 
 
