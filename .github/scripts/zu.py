@@ -133,12 +133,30 @@ def gemini(system, prompt):
     return ''
 
 
-def gemini_img(desc, look=''):
+SHOTS = [
+    ('scene', '후면 카메라로 찍은 풍경 · 하늘 · 거리 · 노을 · 창밖 사진. 사람은 안 나오고 찍는 사람도 안 나와', 3, False),
+    ('food', '후면 카메라로 찍은 음식 · 음료 · 디저트 사진 (위에서 또는 비스듬히. 손 정도만 살짝 나와도 됨)', 3, False),
+    ('thing', '후면 카메라로 찍은 물건 사진: 책상 위 · 산 것 · 책 · 소품 · 꽃다발 등 (사람 안 나옴)', 2, False),
+    ('place', '후면 카메라로 찍은 장소 사진: 카페 · 가게 · 방 · 전시 · 공연 · 운동하는 곳 등 (얼굴 안 나옴)', 2, False),
+    ('nature', '후면 카메라로 찍은 동물 · 꽃 · 나무 · 바다 같은 자연 사진', 1, False),
+    ('selfie', '캐릭터 본인의 셀카나 거울 셀카 (얼굴이 나옴)', 1.5, True),
+    ('other', '다른 사람이 찍어 준 캐릭터 본인 사진 (전신 · 옆모습 · 뒷모습 등)', 1, True),
+]
+
+
+def pick_shot(recent=()):
+    pool = [x for x in SHOTS if x[0] not in recent] or SHOTS
+    return random.choices(pool, weights=[x[2] for x in pool])[0]
+
+
+def gemini_img(desc, look='', person=True):
     """사진 한 장 → JPEG base64 (실패하면 '')  look: 캐릭터 고정 외형 (사진에 캐릭터가 나오면 이 모습)"""
     if MOCK:
         return os.environ.get('ZU_MOCK_IMG', '')
     txt = 'A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc
-    if look:
+    if not person:
+        txt += '\nTaken with the rear camera. No people in the photo (at most a hand). Do not show the account owner.'
+    elif look:
         txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
     body = {'contents': [{'role': 'user', 'parts': [{'text': txt}]}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
@@ -328,8 +346,10 @@ def run_char(c, worlds):
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
     def make_post(note='', want_img=None):
         recent = '\n'.join('- ' + (p.get('text') or '')[:120] for p in sorted(mine, key=lambda p: p.get('at') or '')[-5:])
+        shot = pick_shot()
         q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
-             (f"# 주인이 부탁한 게시물 (이 내용으로, 캐릭터답게)\n{note}\n\n" if note else '') +
+             (f"# 주인이 부탁한 게시물 (이 내용으로, 캐릭터답게)\n{note}\n\n" if note else
+              f"# 이번 사진 종류 (사진을 올린다면 꼭 이렇게)\n{shot[1]}. 지금 상황에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n") +
              '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게.\n'
              '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
         r = parse(gemini(sysp, q))
@@ -338,8 +358,9 @@ def run_char(c, worlds):
             return None
         post = {'t': 'post', 'ckey': 'zu-ai', 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('p')}
         desc = str(r.get('photo') or '').strip()[:300]
+        person = bool(note) or shot[3]               # 부탁한 글은 내용에 맞게 (사람이 나올 수도)
         if desc and (c.get('auto_img') if want_img is None else want_img) and rpc('zu_use', {'o': o, 'k': 'img'}):
-            img = gemini_img(desc, str(c.get('look') or '').strip()[:2000])
+            img = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person)
             if img:
                 post['image'], post['photo_desc'] = img, desc
         return post
