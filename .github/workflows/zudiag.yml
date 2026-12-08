@@ -23,14 +23,17 @@ jobs:
           import zu, time
           zu.DEADLINE = time.time() + 6 * 60
           shared = bool(zu.keys())
-          chars = [c for c in (zu.rpc('zu_work_list') or []) if c.get('has_key')]
-          owners = {}
+          import traceback
+          chars = [c for c in (zu.rpc('zu_work_list') or []) if c.get('has_key') and c.get('ckey') != 'zu-ai']
+          worlds = zu.rpc('zu_work_worlds') or {}
           for i, c in enumerate(chars, 1):
-              owners.setdefault(c['owner'], len(owners) + 1)
               zu.ERR.clear()
               ok = zu.use_for(c, shared)
-              ans = bool(zu.gemini('Answer in JSON.', 'Reply {"a": 1}')) if ok else False
-              st = zu.rpc('zu_work_state', {'o': c['owner'], 'since': '2020-01-01T00:00:00Z'}) or {}
-              np = sum(1 for p in st.get('posts') or [] if p.get('account') == c['account'])
-              print(f"키 캐릭터 {i}: 주인 {owners[c['owner']]}번 · 모델 지정 {bool(c.get('model'))} · 키 준비 {ok} · 시험 답 {ans} · 이 계정 게시물 {np}개 · 오류 {dict(zu.ERR) or '-'}")
+              try:
+                  n = zu.run_char(c, worlds) if ok else -1
+                  ex = '-'
+              except Exception as e:
+                  n = -2
+                  ex = type(e).__name__ + ' 줄 ' + ','.join(str(f.lineno) for f in traceback.extract_tb(e.__traceback__)[-3:])
+              print(f"두 번째 이후 캐릭터 {i}: 키 준비 {ok} · 한 일 {n} · 예외 {ex} · 오류 {dict(zu.ERR) or '-'}")
           PY
