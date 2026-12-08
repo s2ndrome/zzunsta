@@ -348,3 +348,7 @@ html, body { font-size: 13px; }
 .pa .n { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
 .at-pick { position: fixed; z-index: 60; max-height: 260px; overflow-y: auto; background: var(--bg); border: .5px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 4px 0; }
 .at-pick .li { padding: 7px 12px; }
+
+.lg-tip { margin: 0 2px 10px; font-size: 12px; line-height: 1.5; color: var(--sub); }
+.lg-tip b { color: var(--fg); font-weight: 600; }
+.lg-tip.c { text-align: center; margin-top: 10px; }

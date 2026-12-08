@@ -295,7 +295,9 @@
     }
 
     // ---- 로그인 (카드 하나: 위 그라데이션 글씨 · 돌아가는 고리 · 바뀌는 문구 · 알약 버튼 둘)
-    var mail = '', qT = 0;
+    var qT = 0, APP = !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+    var mail = (function () { try { var x = JSON.parse(LS('zu_mailp') || 'null'); return x && Date.now() - x.t < 3600e3 ? x.m : ''; } catch (e) { return ''; } })();
+    function mailSet(v) { mail = v; try { LS('zu_mailp', v ? JSON.stringify({ m: v, t: Date.now() }) : null); } catch (e) {} }
     function renderLogin(m) {
         top('');
         m.innerHTML = '<div class="login"><h1 class="lg-title"><span class="gtx">zzunsta</span></h1>' +
@@ -309,7 +311,8 @@
         if (mail === null || mail) return mailBox();
         b.innerHTML = '<div class="lg-body"><div class="lg-tile"></div><div class="lg-q"><span class="on">LET\'s ZZUN</span><span>야르르 야르르 비켜가세요</span><span>쭌스타가 나갑니다 길을비켜라</span></div></div>' +
             '<div class="lg-btns"><button type="button" class="pill" id="lgMail">이메일</button><button type="button" class="pill pri" data-in="kakao">카카오로 시작</button></div>' +
-            '<button type="button" class="lg-more" data-in="github">GitHub로 계속하기</button>';
+            '<button type="button" class="lg-more" data-in="github">GitHub로 계속하기</button>' +
+            (APP ? '<p class="lg-tip c">홈 화면 앱에서는 <b>이메일</b>로 로그인해 주세요. 카카오 · GitHub 는 사파리로 넘어가서 이 앱은 로그인이 안 될 수 있어요.</p>' : '');
         $$('[data-in]', b).forEach(function (x) { x.onclick = function () { login(x.dataset.in); }; });
         $('#lgMail').onclick = function () { mail = null; lgDraw(); };
     }
@@ -319,28 +322,34 @@
             b.innerHTML = '<div class="lg-mail"><p>로그인 링크를 메일로 보내 드려요</p><input class="in" id="em" type="email" autocomplete="email" autocapitalize="off" placeholder="이메일 주소">' +
                 '<div class="lg-btns"><button type="button" class="pill" id="emBack">뒤로</button><button type="button" class="pill pri" id="emGo">보내기</button></div></div>';
             $('#em').focus();
-            $('#emBack').onclick = function () { mail = ''; lgDraw(); };
+            $('#emBack').onclick = function () { mailSet(''); lgDraw(); };
             $('#emGo').onclick = async function () {
                 var v = $('#em').value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('이메일 주소를 확인해 주세요');
                 this.disabled = true;
-                try { await auth('otp?redirect_to=' + encodeURIComponent(back()), { email: v, create_user: true }); mail = v; mailBox(); }
+                try { await auth('otp?redirect_to=' + encodeURIComponent(back()), { email: v, create_user: true }); mailSet(v); mailBox(); }
                 catch (e) { this.disabled = false; toast(e.code === 'many' ? '메일을 너무 자주 보냈어요. 조금 뒤에 다시 해 주세요' : '메일을 못 보냈어요', 2400); }
             };
             return;
         }
-        b.innerHTML = '<div class="lg-mail"><p><b>' + esc(mail) + '</b> 로 보냈어요. 메일의 링크를 이 브라우저에서 누르거나, 링크를 복사해서 붙여 넣어 주세요. 스팸함도 봐 주세요.</p>' +
+        b.innerHTML = '<div class="lg-mail"><p><b>' + esc(mail) + '</b> 로 보냈어요. 스팸함도 봐 주세요.</p>' +
+            (APP ? '<p class="lg-tip"><b>홈 화면 앱에서는</b> 메일의 링크를 그냥 누르면 사파리에서 열려서 이 앱은 로그인이 안 돼요.<br>메일에서 링크(버튼)를 <b>꾹 눌러 → 링크 복사</b> 한 다음, 여기로 돌아와서 <b>붙여넣기</b>를 눌러 주세요.</p>'
+                 : '<p class="lg-tip">메일의 링크를 이 브라우저에서 누르거나, 링크를 꾹 눌러 복사해서 붙여 넣어 주세요.</p>') +
             '<input class="in" id="code" autocapitalize="off" spellcheck="false" placeholder="링크 붙여넣기 또는 숫자 코드">' +
-            '<div class="lg-btns"><button type="button" class="pill" id="emRe">다시 보내기</button><button type="button" class="pill pri" id="codeGo">확인</button></div></div>';
+            '<div class="lg-btns"><button type="button" class="pill" id="emRe">다시 보내기</button>' + (navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="pill" id="codePaste">붙여넣기</button>' : '') + '<button type="button" class="pill pri" id="codeGo">확인</button></div></div>';
+        if ($('#codePaste')) $('#codePaste').onclick = async function () {
+            try { var t = await navigator.clipboard.readText(); if (!t) return toast('복사한 게 없어요'); $('#code').value = t.trim(); $('#codeGo').click(); }
+            catch (e) { toast('칸을 꾹 눌러서 붙여 넣어 주세요', 2400); }
+        };
         $('#codeGo').onclick = async function () {
             var raw = $('#code').value.trim(), body = null, lk = /[?&#]token=([^&#\s]+)/.exec(raw);
             if (lk) { var ty = (/[?&#]type=([a-z_]+)/.exec(raw) || [])[1] || 'magiclink'; body = { type: ty === 'signup' ? 'signup' : 'magiclink', token_hash: decodeURIComponent(lk[1]) }; }
             else { var c = raw.replace(/\D/g, ''); if (c.length >= 6 && c.length <= 10) body = { type: 'email', email: mail, token: c }; }
             if (!body) return toast('메일의 로그인 링크를 붙여 넣어 주세요');
             this.disabled = true;
-            try { var j = await auth('verify', body); if (!j || !j.access_token) throw E('auth'); setTok(j); mail = ''; boot(); }
+            try { var j = await auth('verify', body); if (!j || !j.access_token) throw E('auth'); setTok(j); mailSet(''); boot(); }
             catch (e) { this.disabled = false; toast('링크가 맞지 않거나 시간이 지났어요', 2400); }
         };
-        $('#emRe').onclick = function () { mail = null; mailBox(); };
+        $('#emRe').onclick = function () { mailSet(''); mail = null; mailBox(); };
     }
 
     // ---- 처음: 프로필 만들기 (같은 서버에 내 계정이 하나도 없을 때)
