@@ -905,7 +905,7 @@
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
             '<p class="grp-h">외형 참고 사진 (최대 3장)</p><div class="refs" id="chRefs"></div><input type="file" id="chRefIn" accept="image/*" multiple hidden>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 얼굴 · 머리 · 분위기를 이 사진들과 같게 그려요. 저장을 눌러야 올라가요.</p>' +
-            psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(cv.relations || '') + '</textarea></label></div>' +
+            psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼">' + esc(cv.relations || '') + '</textarea></label></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
 '</div>' +
