@@ -65,10 +65,22 @@ def keys():
         return USE['keys']
     out = []
     for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
-        v = (os.environ.get(k) or '').strip()
-        if v:
-            out.append(v)
+        # 붙여 넣다 섞인 줄바꿈 · 공백 · 따옴표 정리, 한 칸에 여러 개 넣었으면 나눠서 씀
+        for v in re.split(r'[\s,;]+', (os.environ.get(k) or '').replace('"', '').replace("'", '')):
+            v = re.sub(r'^GEMINI_API_KEY\w*=', '', v.strip())
+            if re.fullmatch(r'[A-Za-z0-9_-]{20,200}', v) and v not in out:
+                out.append(v)
     return out
+
+
+def why(e):
+    """오류 종류만 (메시지에 키가 섞일 수 있어서 내용은 안 찍음)"""
+    n = type(e).__name__
+    if isinstance(e, ValueError) and 'header' in str(e).lower():
+        return '키 모양 이상'
+    if isinstance(e, ValueError) and 'url' in str(e).lower():
+        return '모델 이름 이상'
+    return n
 
 
 # ---------------------------------------------------------------- 서버
@@ -106,7 +118,7 @@ def gemini(system, prompt):
                 if e.code in (400, 404):
                     break                     # 이 모델은 안 됨 → 다음 모델
             except Exception as e:
-                err(type(e).__name__)
+                err(why(e))
     return ''
 
 
@@ -137,7 +149,7 @@ def gemini_img(desc, look=''):
                 if e.code in (400, 404):
                     break
             except Exception as e:
-                err('그림 ' + type(e).__name__)
+                err('그림 ' + why(e))
     return ''
 
 
