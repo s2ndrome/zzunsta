@@ -60,7 +60,24 @@ def img_models():
     return USE['img'] or IMG_MODELS
 
 
+BADK = set()
+
+
+def klabel(k):
+    """어느 키인지 (키 내용은 안 찍음): 공용 n번 / 내 키"""
+    if USE['keys'] is not None:
+        return '주인 키'
+    try:
+        return f'공용 키 {all_keys().index(k) + 1}번'
+    except ValueError:
+        return '키'
+
+
 def keys():
+    return [k for k in all_keys() if k not in BADK]
+
+
+def all_keys():
     if USE['keys'] is not None:
         return USE['keys']
     out = []
@@ -111,6 +128,9 @@ def gemini(system, prompt):
         return mock_text(prompt)
     body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
             'generationConfig': {'temperature': 0.9, 'maxOutputTokens': 4096, 'responseMimeType': 'application/json'}}
+    if not keys():
+        err('쓸 수 있는 키 없음')
+        return ''
     for model in models():
         for k in keys():
             req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
@@ -125,7 +145,13 @@ def gemini(system, prompt):
                 err('빈 답')
                 break
             except urllib.error.HTTPError as e:
-                err(f'HTTP {e.code}{gerr(e)}')
+                why_ = gerr(e)
+                if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
+                    if k not in BADK:
+                        err(f'{klabel(k)} 안 됨{why_}')
+                    BADK.add(k)                   # 이 키는 이번 실행에서 빼고 다음 키로
+                    continue
+                err(f'HTTP {e.code}{why_}')
                 if e.code in (400, 404):
                     break                     # 이 모델은 안 됨 → 다음 모델
             except Exception as e:
@@ -160,6 +186,9 @@ def gemini_img(desc, look='', person=True):
         txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
     body = {'contents': [{'role': 'user', 'parts': [{'text': txt}]}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
+    if not keys():
+        err('쓸 수 있는 키 없음')
+        return ''
     for model in img_models():
         for k in keys():
             req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
@@ -174,7 +203,13 @@ def gemini_img(desc, look='', person=True):
                 err('그림 없음')
                 break
             except urllib.error.HTTPError as e:
-                err(f'그림 HTTP {e.code}{gerr(e)}')
+                why_ = gerr(e)
+                if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
+                    if k not in BADK:
+                        err(f'{klabel(k)} 안 됨{why_}')
+                    BADK.add(k)                   # 이 키는 이번 실행에서 빼고 다음 키로
+                    continue
+                err(f'그림 HTTP {e.code}{why_}')
                 if e.code in (400, 404):
                     break
             except Exception as e:
