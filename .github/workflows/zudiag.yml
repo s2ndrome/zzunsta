@@ -26,7 +26,7 @@ jobs:
           since = (now - dt.timedelta(hours=24)).isoformat().replace('+', '%2B')
           ko = {x['owner'] for x in get('zu_keys?select=owner')}
           accs = [a for a in get('accounts?select=id,owner,ckey,created_at&ckey=like.zu-ai*') if a['owner'] in ko]
-          chars = {c['account']: c for c in get('zu_chars?select=account,auto_post,auto_reply,auto_img,last_post')}
+          chars = {c['account']: c for c in get('zu_chars?select=account,auto_post,auto_reply,auto_img,last_post,seen')}
           on = {}
           for i, a in enumerate(accs, 1):
               aid = a['id']; c = chars.get(aid) or {}
@@ -60,9 +60,12 @@ jobs:
               print(f"키 캐릭터 {i} (주인 {on[a['owner']]} · {'첫' if a['ckey'] == 'zu-ai' else '추가'} 캐릭터) 자동 게시 {c.get('auto_post')} 답하기 {c.get('auto_reply')} 사진 {c.get('auto_img')}")
               print(f"   24시간: 게시물 {len(ps)} (사진 {sum(1 for p in ps if p.get('photo'))}) · 댓글 {len(cms)} · 보낸 디엠 {len(out)} · 받은 디엠 {len(inn)} ({len(li)}명) · 마지막 게시물 {h(c.get('last_post'))}")
               print(f"   답 기다리는 디엠 상대 {len(wait)}명 · 내 게시물(3일)의 남 댓글 {ncm}개 중 답글 없는 것 {nore}개")
-          for o, n in on.items():
-              u = get(f"zu_usage?select=kind,n&owner=eq.{o}&day=eq.{now.astimezone(dt.timezone(dt.timedelta(hours=9))).date()}")
-              agg = {}
-              for x in u: agg[x['kind'].split(':')[0]] = agg.get(x['kind'].split(':')[0], 0) + x['n']
-              print(f"주인 {n} 오늘 사용: {agg or '-'}")
+          al = get('accounts?select=id,ckey&ckey=like.zu-ai*')
+          print(f"쭌스타 캐릭터 전체 {len(al)}명 · 그중 키 캐릭터 {len(accs)}명")
+          for i, a in enumerate(accs, 1):
+              print(f"키 캐릭터 {i} 마지막 확인(seen) {h((chars.get(a['id']) or {}).get('seen'))}")
+          bd = get('dms?select=created_at&bot=eq.true&order=created_at.desc&limit=1')
+          ids = ','.join(x['id'] for x in al)
+          bc = get(f'comments?select=created_at&account=in.({ids})&order=created_at.desc&limit=1')
+          print(f"캐릭터 전체 중 마지막 디엠 {h(bd[0]['created_at']) if bd else '-'} · 마지막 댓글 {h(bc[0]['created_at']) if bc else '-'}")
           PY
