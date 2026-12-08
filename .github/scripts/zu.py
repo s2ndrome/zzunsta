@@ -149,6 +149,7 @@ def vertex_cred():
                                                                   'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
         with urllib.request.urlopen(req, timeout=30) as r:
             VTX['c'] = ('vertex', sa['project_id'], json.load(r)['access_token'])
+            VTX['t'] = time.time()
     except urllib.error.HTTPError as e:
         err(f'버텍스 JSON 접속 못 함 HTTP {e.code}{gerr(e)}')
     except Exception as e:
@@ -861,6 +862,10 @@ if __name__ == '__main__':
                 print(time.strftime('%H:%M ') + f'계속 도는 중 ({rounds}바퀴)')
             DEADLINE = time.time() + 10 * 60
             ERR.clear()
+            # 버텍스 토큰은 1시간이면 끝남 → 45분마다(또는 못 받았으면 매 바퀴) 새로 받고, 막혀 둔 버텍스도 풀어 줌
+            if VTX.get('c') is None or time.time() - VTX.get('t', 0) > 45 * 60:
+                VTX.clear()
+                BADK.difference_update([k for k in BADK if isinstance(k, tuple)])
             try:
                 main(quiet=True)
             except Exception as e:
