@@ -1,0 +1,38 @@
+# 잠깐 쓰는 점검 (숫자만 찍음 · 쓰고 바로 지움)
+name: zudiag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 점검
+        env:
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, datetime as dt
+          U = 'https://deduzyzoumbinwynwejz.supabase.co/rest/v1/'
+          K = os.environ['SB_SERVICE']
+          G = {'apikey': K}
+          if K.startswith('eyJ'): G['Authorization'] = 'Bearer ' + K
+          get = lambda q: json.load(urllib.request.urlopen(urllib.request.Request(U + q, headers=G), timeout=30))
+          now = dt.datetime.now(dt.timezone.utc)
+          age = lambda t: '-' if not t else f"{(now - dt.datetime.fromisoformat(t.replace('Z', '+00:00'))).total_seconds() / 3600:.1f}시간 전"
+          ko = {x['owner'] for x in get('zu_keys?select=owner')}
+          accs = {a['id']: a for a in get('accounts?select=id,owner,ckey&ckey=like.zu-ai*')}
+          chars = {c['account']: c for c in get('zu_chars?select=account,owner,auto_post,auto_reply,seen,last_post')}
+          i = 0
+          for aid, a in accs.items():
+              if a['owner'] not in ko:
+                  continue
+              i += 1
+              c = chars.get(aid) or {}
+              ind = get(f'dms?select=created_at,bot&to_acc=eq.{aid}&order=created_at.desc&limit=1')
+              outd = get(f'dms?select=created_at&from_acc=eq.{aid}&order=created_at.desc&limit=1')
+              un = len(get(f"dms?select=id&to_acc=eq.{aid}&created_at=gt.{(c.get('seen') or '1970-01-01T00:00:00Z').replace('+', '%2B')}"))
+              print(f"키 캐릭터 {i}: 설정행 {'있음' if c else '없음'} · 게시물 {c.get('auto_post')} · 답하기 {c.get('auto_reply')} · 마지막 게시물 {age(c.get('last_post'))} · 마지막 받은 디엠 {age(ind[0]['created_at']) if ind else '-'} · 마지막 보낸 디엠 {age(outd[0]['created_at']) if outd else '-'} · 아직 안 본 디엠 {un}")
+          PY
