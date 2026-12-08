@@ -413,3 +413,14 @@ html, body { font-size: 13px; }
 .mdet { margin: 0 0 12px; }
 .mdet summary { cursor: pointer; padding: 6px 16px; font-size: 13px; opacity: .75; }
 .mday .rt small { white-space: normal; }
+
+/* 사용 가이드 */
+.help-b .ic-s { width: 20px; height: 20px; }
+.help-b { width: 32px; height: 32px; margin: 4px; border-radius: 50%; background: var(--line, #eee); }
+.guide .gd { border-bottom: 1px solid var(--line, #eee); }
+.guide .gd summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; font-weight: 600; cursor: pointer; }
+.guide .gd summary::-webkit-details-marker { display: none; }
+.guide .gd summary .chev { transition: transform .2s; opacity: .6; }
+.guide .gd[open] summary .chev { transform: rotate(180deg); }
+.guide .gd ul { margin: 0; padding: 0 16px 14px 32px; }
+.guide .gd li { margin: 0 0 8px; line-height: 1.5; font-size: 14px; }

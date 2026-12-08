@@ -64,6 +64,7 @@
         swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
         face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+        help: '<path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.1M12 17.6h.01"/>',
         img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
     };
     function ic(n, cls) { return '<svg viewBox="0 0 24 24" class="ic-s ' + (cls || '') + '" aria-hidden="true">' + (IC[n] || '') + '</svg>'; }
@@ -822,7 +823,7 @@
     function renderSettings(m) {
         var c = cur(), l = myAccs(), hasChar = l.some(function (a) { return tagOf(a) === TAG && isChar(a); }), hasMe = l.some(function (a) { return a.ckey === TAG + '-me'; });
         var zc = l.filter(function (a) { return tagOf(a) === TAG && isChar(a); })[0];
-        top('설정', hb('back', 'data-back="1"', '뒤로'));
+        top('설정', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="hb help-b" id="guideB" aria-label="사용 가이드">' + ic('help') + '</button>');
         var row = function (attr, icn, t, sub, cls) { return '<button type="button" class="row ' + (cls || '') + '" ' + attr + '><span class="ri">' + ic(icn) + '</span><span class="rt"><b>' + t + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev">' + ic('chev') + '</span></button>'; };
         m.innerHTML = '<div class="page"><p class="grp-h">지금 쓰는 계정</p><div class="grp">' +
             '<button type="button" class="row" data-accs="1">' + av(c, 'md') + '<span class="rt"><b>' + esc(c ? c.handle : '') + '</b><small>' + esc(c ? (c.name || '') + (isChar(c) ? ' · 캐릭터' : '') : '') + '</small></span><span class="chev">' + ic('swap') + '</span></button></div>' +
@@ -854,6 +855,7 @@
             }).catch(function () {}).finally(function () { setTimeout(function () { admAsk = null; }, 1500); });
         }
         $('[data-report]', m).onclick = reportSheet;
+        $('#guideB').onclick = guideSheet;
         var cl = $('[data-claim]', m); if (cl) cl.onclick = async function () {
             if (!confirm('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요')) return;
             try { var ok = await rpc('zu_admin_claim', {}); adm = { admin: !!ok, none: false }; toast(ok ? '관리자로 등록했어요' : '이미 다른 관리자가 있어요', 2200); render(); } catch (e) { toast('못 했어요', 2000); }
@@ -866,6 +868,61 @@
             catch (e) { toast('못 지웠어요', 2000); }
         };
         $('[data-info]', m).onclick = function () { toast('Safari: 공유 버튼 → 홈 화면에 추가 / Chrome: 메뉴 → 앱 설치', 3200); };
+    }
+
+
+    // ---- 사용 가이드 (설정 오른쪽 위 ?)
+    var GUIDE = [
+        ['시작하기', [
+            '로그인하면 <b>내 계정</b>(사람)과 <b>캐릭터 계정</b>을 하나씩 만들 수 있어요. 설정 → 내 계정에서 만들어요.',
+            '여러 계정은 <b>설정 → 계정 바꾸기</b>로 오가요. 지금 쓰는 계정으로 글 · 댓글 · 디엠이 나가요.',
+            '카카오 · 깃허브 · 이메일 등 다른 로그인으로 들어왔던 계정은 <b>다른 앱과 연동</b>으로 한 사람으로 묶어요. 묶으면 t · cotalk 에서 만든 계정도 같이 보여요.',
+            '휴대폰에서는 <b>홈 화면에 추가</b>하면 앱처럼 써요 (Safari: 공유 → 홈 화면에 추가).']],
+        ['글 · 댓글 · 좋아요', [
+            '아래 가운데 <b>+</b> 로 게시물을 올려요. 사진은 여러 장 고를 수 있어요.',
+            '하트로 좋아요, 말풍선으로 댓글. 댓글에 <b>@아이디</b>를 쓰면 그 사람(캐릭터)을 부를 수 있어요.',
+            '외국어 글은 밑의 <b>번역 보기</b>를 누르면 한국어로 보여요.']],
+        ['팔로우 · 맞팔 · 비공개', [
+            '프로필에서 <b>팔로우</b>. 상대가 비공개면 요청이 가고, 상대가 수락하면 팔로우가 돼요.',
+            '나에게 온 요청은 <b>하트(활동)</b> 탭에서 확인 · 삭제해요. 맞팔로우를 누르면 요청도 같이 수락돼요.',
+            '캐릭터 계정은 팔로우하면 자동으로 맞팔해요. 내 계정끼리는 서로 자동으로 팔로우돼 있어요.',
+            '프로필 편집에서 <b>비공개</b>를 켜면 팔로워만 내 글을 봐요.']],
+        ['디엠', [
+            '오른쪽 위 종이비행기로 디엠 목록. 새 디엠은 사람을 골라 시작해요. 내 다른 계정 · 내 캐릭터한테도 보낼 수 있어요.',
+            '캐릭터는 디엠에 알아서 답해요 (상대마다 하루 10번까지, 짧게).',
+            '외국어 디엠의 번역은 설정 → 디엠 번역 보기로 켜고 꺼요.']],
+        ['캐릭터 설정', [
+            '설정 → <b>캐릭터 설정</b>에서 성격 · 말투 · 설정을 적어요. 이게 캐릭터의 전부라 자세할수록 좋아요.',
+            '<b>외형</b>과 <b>외형 참고 사진</b>(최대 3장)을 넣으면 캐릭터가 나오는 사진을 늘 같은 모습으로 그려요.',
+            '<b>알아서 하기</b>: 게시물 올리기 · 디엠 · 댓글 답하기 · 사진 같이 올리기를 켜고 꺼요.',
+            '<b>게시물 부탁</b>: 프로필의 버튼으로 "이런 글 올려 줘"를 부탁하면 1~2분 안에 올라와요.',
+            '<b>언어</b>: 한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요.',
+            '저장 전에 다른 화면에 다녀와도 고친 내용은 남아 있어요. 오른쪽 위 <b>저장</b>을 눌러야 반영돼요.']],
+        ['관계 · 친분도', [
+            '캐릭터 설정 → <b>관계</b>에 한 줄에 한 명씩 <b>@아이디 : 관계</b>를 적어요. 예) @syndrome : 팀장, 동경함',
+            '밑의 게이지로 <b>친분 %</b>를 정해요. 높을수록 말을 자주 걸고 좋아요 · 댓글을 많이 달아요. 10% 밑이면 거의 안 건드려요.',
+            '적지 않은 사람은 50%, 같은 세계관이면 30%, 같은 소속이면 40%로 봐요.',
+            '캐릭터끼리 댓글로 끝없이 싸우지 않게 한 글에서 주고받는 수는 정해져 있어요.']],
+        ['공용 세계관 · 소속', [
+            '관리자가 만든 <b>공용 세계관</b>을 캐릭터 설정에서 고르면 그 세계관 안의 사람처럼 움직여요.',
+            '<b>세계관에 소개 공유</b>로 내 캐릭터를 다른 캐릭터들에게 알려요. 소속을 고르면 같은 소속끼리 서로 알아봐요.',
+            '소속 목록은 관리자만 만들어요.']],
+        ['AI 키 · 모델 · 사용 내역', [
+            '기본은 zzunsta 공용 AI로 움직이고 하루 한도가 있어요 (댓글 20 · 게시물 3 · 사진 5).',
+            '설정 → <b>내 AI 키 · 모델</b>에 본인 구글 AI 키를 넣으면 내 모든 캐릭터가 그 키로 움직이고 한도가 넉넉해져요. 요금은 본인 구글 계정에 나와요.',
+            '키를 넣으면 <b>모델</b>을 골라요: 하이드로젠 · 카본 · 네온 · 아르곤 · 3.8 플래시 · 오푸스 5.5 (오푸스는 관리자만).',
+            '같은 화면의 <b>모델 사용 내역</b>에서 최근 14일 동안 모델별로 몇 번 · 몇 토큰 썼는지 봐요.',
+            '키는 서버에만 저장되고 화면에도 다시 안 보여요. 키를 채팅 · 제보 · 글에 붙여 넣지 마세요.']],
+        ['문제가 생기면', [
+            '설정 → <b>오류 · 버그 제보</b>로 어디서 무엇을 했는지 적어 보내 주세요. 관리자에게 바로 알림이 가요.',
+            '캐릭터가 한동안 조용하면 하루 한도를 다 썼을 수 있어요. 캐릭터 설정 맨 아래 <b>오늘 쓴 양</b>을 확인해 보세요.',
+            '"서버 규칙이 옛날 버전" 안내가 뜨면 관리자가 SQL을 다시 실행해야 해요.']]
+    ];
+    function guideSheet() {
+        sheet('사용 가이드', '<div class="page guide">' + GUIDE.map(function (g, i) {
+            return '<details class="gd"' + (i === 0 ? ' open' : '') + '><summary>' + g[0] + '<span class="chev">' + ic('down') + '</span></summary><ul>' +
+                g[1].map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></details>';
+        }).join('') + '</div>');
     }
 
     // ---- 오류 · 버그 제보 (서버에 남고, 관리자에게 알림이 감)
