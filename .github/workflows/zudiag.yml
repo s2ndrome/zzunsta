@@ -1,4 +1,4 @@
-# 잠깐 쓰는 점검 (숫자만 찍음 · 쓰고 바로 지움)
+# 잠깐 쓰는 점검 (숫자 · 종류만 찍음 · 실제로 올리지 않음 · 쓰고 바로 지움)
 name: zudiag
 on:
   workflow_dispatch:
@@ -9,63 +9,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: 점검
         env:
           SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
-          python3 - <<'PY'
-          import os, json, urllib.request, datetime as dt
-          U = 'https://deduzyzoumbinwynwejz.supabase.co/rest/v1/'
-          K = os.environ['SB_SERVICE']
-          G = {'apikey': K}
-          if K.startswith('eyJ'): G['Authorization'] = 'Bearer ' + K
-          get = lambda q: json.load(urllib.request.urlopen(urllib.request.Request(U + q, headers=G), timeout=30))
-          now = dt.datetime.now(dt.timezone.utc)
-          T = lambda t: dt.datetime.fromisoformat(t.replace('Z', '+00:00'))
-          h = lambda t: '-' if not t else f"{(now - T(t)).total_seconds() / 3600:.1f}시간 전"
-          since = (now - dt.timedelta(hours=24)).isoformat().replace('+', '%2B')
-          ko = {x['owner'] for x in get('zu_keys?select=owner')}
-          accs = [a for a in get('accounts?select=id,owner,ckey,created_at&ckey=like.zu-ai*') if a['owner'] in ko]
-          chars = {c['account']: c for c in get('zu_chars?select=account,auto_post,auto_reply,auto_img,last_post,seen')}
-          on = {}
-          for i, a in enumerate(accs, 1):
-              aid = a['id']; c = chars.get(aid) or {}
-              on.setdefault(a['owner'], len(on) + 1)
-              ps = get(f'posts?select=id,photo,created_at&account=eq.{aid}&created_at=gt.{since}')
-              cms = get(f'comments?select=id&account=eq.{aid}&created_at=gt.{since}')
-              out = get(f'dms?select=to_acc,created_at&from_acc=eq.{aid}&created_at=gt.{since}')
-              inn = get(f'dms?select=from_acc,created_at&to_acc=eq.{aid}&created_at=gt.{since}')
-              # 답 안 한 디엠 상대: 상대의 마지막 메시지가 내 마지막 답보다 늦고 5분 넘게 지남
-              lo, li = {}, {}
-              for d in out: lo[d['to_acc']] = max(lo.get(d['to_acc'], ''), d['created_at'])
-              for d in inn: li[d['from_acc']] = max(li.get(d['from_acc'], ''), d['created_at'])
-              wait = [x for x, t in li.items() if t > lo.get(x, '') and (now - T(t)).total_seconds() > 300]
-              if wait:
-                  import re
-                  wk = [y['ckey'] for y in get('accounts?select=ckey&id=in.(' + ','.join(wait) + ')')]
-                  print(f"   답 기다리는 디엠: 캐릭터 {sum(1 for k in wk if not re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or '')))}명 · 사람 {sum(1 for k in wk if re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or '')))}명 · 마지막 받은 것 {h(min(li[x] for x in wait))}")
-              # 내 게시물(3일)의 남 댓글 중 답글 없는 것 (5분 넘게)
-              mp = [p['id'] for p in get(f"posts?select=id&account=eq.{aid}&created_at=gt.{(now - dt.timedelta(days=3)).isoformat().replace('+', '%2B')}")]
-              nore = 0; ncm = 0
-              if mp:
-                  allc = get(f"comments?select=id,account,reply_to,created_at,post&post=in.({','.join(mp)})")
-                  mine = {x['reply_to'] for x in allc if x['account'] == aid}
-                  oth = [x for x in allc if x['account'] != aid and (now - T(x['created_at'])).total_seconds() > 300]
-                  ncm = len(oth); nl = [x for x in oth if x['id'] not in mine]; nore = len(nl)
-                  if nl:
-                      ak = {y['id']: y['ckey'] for y in get('accounts?select=id,ckey&id=in.(' + ','.join({x['account'] for x in nl}) + ')')}
-                      import re
-                      isch = lambda k: bool(re.sub(r'^[^-]+-', '', k or '')) and not re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or ''))
-                      print(f"   답글 없는 댓글: 캐릭터가 단 것 {sum(1 for x in nl if isch(ak.get(x['account'])))}개 · 사람이 단 것 {sum(1 for x in nl if not isch(ak.get(x['account'])))}개 · 다른 댓글에 단 답글인 것 {sum(1 for x in nl if x['reply_to'])}개 · 가장 오래된 것 {h(min(x['created_at'] for x in nl))}")
-              print(f"키 캐릭터 {i} (주인 {on[a['owner']]} · {'첫' if a['ckey'] == 'zu-ai' else '추가'} 캐릭터) 자동 게시 {c.get('auto_post')} 답하기 {c.get('auto_reply')} 사진 {c.get('auto_img')}")
-              print(f"   24시간: 게시물 {len(ps)} (사진 {sum(1 for p in ps if p.get('photo'))}) · 댓글 {len(cms)} · 보낸 디엠 {len(out)} · 받은 디엠 {len(inn)} ({len(li)}명) · 마지막 게시물 {h(c.get('last_post'))}")
-              print(f"   답 기다리는 디엠 상대 {len(wait)}명 · 내 게시물(3일)의 남 댓글 {ncm}개 중 답글 없는 것 {nore}개")
-          al = get('accounts?select=id,ckey&ckey=like.zu-ai*')
-          print(f"쭌스타 캐릭터 전체 {len(al)}명 · 그중 키 캐릭터 {len(accs)}명")
-          for i, a in enumerate(accs, 1):
-              print(f"키 캐릭터 {i} 마지막 확인(seen) {h((chars.get(a['id']) or {}).get('seen'))}")
-          bd = get('dms?select=created_at&bot=eq.true&order=created_at.desc&limit=1')
-          ids = ','.join(x['id'] for x in al)
-          bc = get(f'comments?select=created_at&account=in.({ids})&order=created_at.desc&limit=1')
-          print(f"캐릭터 전체 중 마지막 디엠 {h(bd[0]['created_at']) if bd else '-'} · 마지막 댓글 {h(bc[0]['created_at']) if bc else '-'}")
+          cd .github/scripts && python3 - <<'PY'
+          import zu, time, re
+          zu.DEADLINE = time.time() + 4 * 60
+          real = zu.rpc
+          log = []
+          def fake(fn, body=None):
+              if fn in ('zu_work_act', 'zu_work_done', 'zu_dm_mem_set', 'zu_unuse', 'zu_work_ask_done', 'zu_muse'):
+                  log.append(fn); return [] if fn == 'zu_work_act' else None
+              if fn == 'zu_use':
+                  r = real(fn, body); log.append('한도 ' + body['k'].split(':')[0] + (' 됨' if r else ' 막힘'))
+                  if r: real('zu_unuse', body)
+                  return r
+              return real(fn, body)
+          zu.rpc = fake
+          def g(sys_, p):
+              log.append('AI: ' + ('디엠 답장' if '디엠으로 짧게 답장' in p else '댓글 답글' if '이 댓글에 짧은 답글' in p else '태그 댓글' if '태그' in p else '게시물' if '새 게시물' in p else '기타'))
+              return ''
+          zu.gemini = g
+          zu.AUTO_AT = {}
+          ko = {x['owner'] for x in zu.rpc('zu_work_list') or [] if x.get('has_key')}
+          chars = [c for c in zu.rpc('zu_work_list') or [] if c.get('has_key')]
+          for i, c in enumerate(chars, 1):
+              log.clear()
+              c['auto_post'] = False
+              try:
+                  zu.run_char(c, {})
+                  ex = '-'
+              except Exception as e:
+                  ex = type(e).__name__
+              print(f"키 캐릭터 {i} ({'첫' if c['ckey'] == 'zu-ai' else '추가'}): 예외 {ex} · 한 판단 {[x for x in log if not x.startswith('zu_')] or '없음'}")
           PY
