@@ -393,7 +393,8 @@ def system_for(c, world, rels='', profs=None):
     lk = ('\n# 외형: ' + c['look'].strip()[:2000]) if (c.get('look') or '').strip() else ''
     rel = (c.get('relations') or '').strip()[:3000]
     if rel:                                         # 아는 사람들: 디엠 · 댓글에서 (@아이디) 로 알아봄
-        lk += '\n# 관계 (이 아이디들은 이미 아는 사이. 디엠 · 댓글에서 이 아이디가 보이면 이 관계대로 대해)\n' + rel
+        lk += ('\n# 관계 (이 아이디들은 이미 아는 사이. 디엠 · 댓글에서 이 아이디가 보이면 이 관계대로 대해. '
+               '"친분 N%" 는 그 사람과 얼마나 가까운지: 0~15 거의 모름, 15~35 아는 사이, 35~60 친한 편, 60~85 친함, 85~ 아주 가까움. 말투 · 거리감에 반영해)\n' + rel)
     w = f"\n# 세계관 (이 세계 안에서 사는 사람처럼)\n{world[:6000]}" if world else ''
     if (rels or '').strip():                        # 세계관의 관계 · 러브라인 (@아이디 - @아이디 : 관계)
         h = '@' + str(c.get('handle') or '').lower()
@@ -434,25 +435,49 @@ def may_talk(c, st, acc_id, root=None):
 CHAR_REL = {}                                       # 캐릭터 계정 → 그 캐릭터 설정의 '관계' 글 (서로 아는지 볼 때)
 
 
-def knows(c, st, acc_id, wd):
-    """친분: 내 '관계' 에 상대 아이디가 있거나, 상대 캐릭터 '관계' 에 내 아이디가 있거나,
-    세계관 관계 · 러브라인 한 줄에 둘이 같이 나오거나, 세계관 프로필 호칭에서 서로를 부름"""
+BOND_RX = re.compile(r'친분\s*(\d{1,3})\s*%')
+
+
+def bond_word(p):
+    return '거의 모름' if p < 15 else '아는 사이' if p < 35 else '친한 편' if p < 60 else '친함' if p < 85 else '아주 가까움'
+
+
+def bond(c, st, acc_id, wd):
+    """친분도 0~100 (None = 정한 적 없음). 내 '관계' 줄 > 상대 캐릭터 '관계' 줄 > 세계관 관계 줄 > 세계관 호칭.
+    줄에 '친분 80%' 가 있으면 그 값, 없으면 아는 사이로 보고 50 (세계관 호칭만 있으면 30)"""
     a = who(st, acc_id)
     h, me_h = str((a or {}).get('handle') or '').lower(), str(c.get('handle') or '').lower()
     if not h or not me_h:
-        return False
+        return None
     at = lambda x: re.compile(r'(?<![a-z0-9._])@' + re.escape(x) + r'(?![a-z0-9._])', re.I)
-    if at(h).search(c.get('relations') or '') or at(me_h).search(CHAR_REL.get(acc_id) or ''):
-        return True
-    if any(at(h).search(ln) and at(me_h).search(ln) for ln in str((wd or {}).get('rels') or '').splitlines()):
-        return True
+
+    def line_p(txt, rx, rx2=None):
+        for ln in str(txt or '').splitlines():
+            if rx.search(ln) and (rx2 is None or rx2.search(ln)):
+                m = BOND_RX.search(ln)
+                return min(100, int(m.group(1))) if m else 50
+        return None
+    for p in (line_p(c.get('relations'), at(h)), line_p(CHAR_REL.get(acc_id), at(me_h)),
+              line_p((wd or {}).get('rels'), at(h), at(me_h))):
+        if p is not None:
+            return p
     for x in (wd or {}).get('profs') or []:
         if not isinstance(x, dict):
             continue
         xh = str(x.get('h') or '').lower().lstrip('@')
         if (xh == me_h and at(h).search(str(x.get('calls') or ''))) or (xh == h and at(me_h).search(str(x.get('calls') or ''))):
-            return True
-    return False
+            return 30
+    return None
+
+
+def knows(c, st, acc_id, wd):
+    """친분: 친분도가 0보다 큼 (관계 · 세계관 관계 · 호칭 어디에도 없으면 모르는 사이)"""
+    return (bond(c, st, acc_id, wd) or 0) > 0
+
+
+def bond_note(c, st, acc_id, wd):
+    p = bond(c, st, acc_id, wd)
+    return '' if p is None else f"# 너와 이 사람의 친분도: {p}% ({bond_word(p)}). 이 거리감에 맞는 말투 · 태도로.\n"
 
 
 def label(a):
@@ -507,7 +532,7 @@ def run_char(c, worlds):
             if not rpc('zu_use', {'o': o, 'k': uk}):
                 continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
             hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
-            p = (f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
+            p = (bond_note(c, st, other, wd) + f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
                  '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
             r = parse(gemini(sysp, p))
@@ -553,7 +578,7 @@ def run_char(c, worlds):
             uk = 'spont' if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
             if not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
-            q = (f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
+            q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
                  '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
@@ -611,14 +636,16 @@ def run_char(c, worlds):
     for p in fresh[:10]:
         newest = max(newest, ts(p.get('at')))
         pa_ = who(st, p.get('account'))
-        if is_char(pa_) and not knows(c, st, p.get('account'), wd):
+        bp = bond(c, st, p.get('account'), wd)
+        if is_char(pa_) and (bp or 0) < 10:
             continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (모르는 캐릭터한테 무턱대고 안 누름)
-        if not any(l.get('account') == me for l in p.get('likes') or []):
+        lp, cp = (1.0, SPONT_P) if bp is None else (0.3 + 0.7 * bp / 100, min(0.6, SPONT_P * bp / 50))   # 친분도 ↑ → 마음 · 댓글 자주
+        if not any(l.get('account') == me for l in p.get('likes') or []) and random.random() < lp:
             acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
-        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < SPONT_P and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont'}):
+        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < cp and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont'}):
             nc += 1
             a = who(st, p.get('account'))
-            q = (f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
+            q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
                  '# 할 일\n이 게시물에 짧은 댓글 하나.\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]

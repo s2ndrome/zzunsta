@@ -302,6 +302,45 @@
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
+
+    // ---- 친분도: 관계 글 한 줄 (@아이디 : 관계 · 친분 80%) ↔ 게이지
+    var BOND_RX = /친분\s*(\d{1,3})\s*%/;
+    function bondRows(txt) {
+        return String(txt || '').split('\n').map(function (ln, i) {
+            var m = ln.match(/^\s*@([A-Za-z0-9._]+)/); if (!m) return null;
+            var p = ln.match(BOND_RX); return { i: i, h: m[1], p: p ? Math.min(100, +p[1]) : null };
+        }).filter(Boolean);
+    }
+    function bondSet(txt, i, p) {
+        var ls = String(txt).split('\n'), ln = ls[i] || '';
+        ls[i] = BOND_RX.test(ln) ? ln.replace(BOND_RX, '친분 ' + p + '%') : ln.replace(/\s+$/, '') + ' · 친분 ' + p + '%';
+        return ls.join('\n');
+    }
+    function bondWord(p) { return p == null ? '안 정함 (보통)' : p < 15 ? '거의 모름' : p < 35 ? '아는 사이' : p < 60 ? '친한 편' : p < 85 ? '친함' : '아주 가까움'; }
+    function mountBonds(box, ta) {
+        if (!box || !ta || box.dataset.on) return; box.dataset.on = '1';
+        var busy = false, last = null;
+        var draw = function () {
+            if (ta.value === last) return; last = ta.value;
+            var rs = bondRows(ta.value);
+            box.innerHTML = rs.length ? '<p class="bond-h">친분도 <small>높을수록 마음 · 댓글을 자주, 더 친하게 해요. 0% 면 아는 척 안 해요</small></p>' + rs.map(function (r) {
+                var v = r.p == null ? 50 : r.p;
+                return '<div class="bond' + (r.p == null ? ' unset' : '') + '"><span class="bond-n">@' + esc(r.h) + '</span>' +
+                    '<input type="range" min="0" max="100" step="5" value="' + v + '" data-bi="' + r.i + '" style="--p:' + v + '%" aria-label="@' + esc(r.h) + ' 친분도">' +
+                    '<b class="bond-v">' + (r.p == null ? '–' : r.p + '%') + '</b><small class="bond-w">' + bondWord(r.p) + '</small></div>';
+            }).join('') : '<p class="bond-h"><small>@아이디로 시작하는 줄을 쓰면 여기에 친분도 게이지가 생겨요</small></p>';
+            Array.prototype.forEach.call(box.querySelectorAll('[data-bi]'), function (s) {
+                s.oninput = function () {
+                    var p = +s.value, row = s.closest('.bond'); s.style.setProperty('--p', p + '%');
+                    row.classList.remove('unset'); row.querySelector('.bond-v').textContent = p + '%'; row.querySelector('.bond-w').textContent = bondWord(p);
+                    busy = true; ta.value = bondSet(ta.value, +s.dataset.bi, p); last = ta.value;
+                    ta.dispatchEvent(new Event('input', { bubbles: true })); busy = false;
+                };
+            });
+        };
+        ta.addEventListener('input', function () { if (!busy) draw(); });
+        draw(); setTimeout(draw, 0);
+    }
     // ---- 세계관 프로필 공유 (내 계정 · 캐릭터 소개를 같은 세계관 쓰는 사람들과)
     function psHTML(ck) {
         return '<p class="grp-h">세계관에 소개 공유</p><div class="grp" id="psBox" data-ck="' + esc(ck) + '"><p class="empty">불러오는 중…</p></div>' +
@@ -918,7 +957,7 @@
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 얼굴 · 머리 · 분위기를 이 사진들과 같게 그려요. 저장을 눌러야 올라가요.</p>' +
             ((charCfg.worlds || []).length ? '<p class="grp-h">공용 세계관</p><div class="grp"><label class="row"><span class="rt"><b>세계관</b><small>고르면 그 세계관 안에서 움직여요</small></span>' +
                 '<select class="sel" id="chW"><option value="">안 씀</option>' + charCfg.worlds.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === String(cv.world_id) ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
-            psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼">' + esc(cv.relations || '') + '</textarea></label></div>' +
+            psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼">' + esc(cv.relations || '') + '</textarea></label><div class="bonds" id="chBonds"></div></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
 '</div>' +
@@ -953,6 +992,7 @@
             for (var i = 0; i < fs.length && refsDraft.l.length < 3; i++) { try { refsDraft.l.push({ data: await shrink(fs[i], 1024) }); refsDraft.dirty = 1; } catch (e) { toast('사진을 못 읽었어요'); } }
             drawRefs();
         };
+        mountBonds($('#chBonds'), $('#chRel'));
         var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chM: 'model', chIM: 'img_model' };
         var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
         Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });
