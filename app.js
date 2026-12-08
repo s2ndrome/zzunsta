@@ -1141,7 +1141,7 @@
                 '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (cv.has_key ? '새 키로 바꾸기' : 'AIza… 나 AQ. … 로 시작하는 키 붙여 넣기') + '"></label>' +
                 '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button><button type="button" class="pill" id="keyJ">버텍스 JSON 파일 올리기</button><input type="file" id="keyJf" accept=".json,application/json" hidden></div></div>' +
             '<p class="desc">키는 로그인한 사람 단위라 내 모든 계정 · 캐릭터에 같이 써요. 둘 중 하나로 연결해요.<br>' +
-                '· <b>AI Studio 키</b>: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기<br>' +
+                '· <b>AI Studio 키</b>: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기 (버텍스 AI 키 AQ.… 도 돼요)<br>' +
                 '· <b>버텍스 JSON</b>: 구글 클라우드 → IAM → 서비스 계정 → 키 → JSON 키 만들기 (Vertex AI 사용자 권한) → 받은 파일을 위 버튼으로 올리기<br>' +
                 '사용 요금은 본인 구글 계정에 나와요. 키는 서버에만 저장되고 이 화면에도 다시 안 보여요. ' +
                 '내 키를 쓰면 댓글 · 게시물 · 사진 하루 한도가 없어요. 디엠 답장(상대마다 하루 10번)과 먼저 말 걸기(하루 6번)는 캐릭터끼리 끝없이 주고받지 않게 그대로예요.</p>' +
@@ -1174,7 +1174,15 @@
             try {
                 var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': k } });
                 if (r.ok) list = ((await r.json()).models || []).filter(function (x) { return (x.supportedGenerationMethods || []).indexOf('generateContent') >= 0; }).map(function (x) { return String(x.name || '').replace(/^models\//, ''); });
-                else if (r.status === 400 || r.status === 401 || r.status === 403) { b.disabled = false; b.textContent = '확인하고 등록'; return toast('구글이 이 키를 안 받아 줘요. 키를 다시 확인해 주세요', 2600); }
+                else if (r.status === 400 || r.status === 401 || r.status === 403) {
+                    // AQ.… 는 버텍스(Vertex AI) 키일 수 있음 → 버텍스로 한 번 확인 (아주 짧은 답 1번)
+                    var vx = null;
+                    if (/^AQ\./.test(k)) try {
+                        vx = await fetch('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:generateContent', { method: 'POST', headers: { 'x-goog-api-key': k, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 1 } }) });
+                    } catch (e) { vx = { ok: true, cors: 1 }; }   // 브라우저가 막으면 서버에서 확인
+                    if (!vx || (!vx.ok && (vx.status === 400 || vx.status === 401 || vx.status === 403))) { b.disabled = false; b.textContent = '확인하고 등록'; return toast('구글이 이 키를 안 받아 줘요. AI Studio 키나 버텍스 키가 맞는지 확인해 주세요', 2800); }
+                }
             } catch (e) {}
             try { await rpc('zu_key_set', { k: k }); } catch (e) { b.disabled = false; b.textContent = '확인하고 등록'; return toast('등록을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2600); }
             $('#keyIn').value = ''; k = '';

@@ -161,8 +161,30 @@ def gapi(k, model, body):
         host = 'aiplatform.googleapis.com' if loc == 'global' else f'{loc}-aiplatform.googleapis.com'
         return urllib.request.Request(f'https://{host}/v1/projects/{k[1]}/locations/{loc}/publishers/google/models/{model}:generateContent',
                                       data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k[2]})
+    if key_mode(k) == 'vx':                     # 버텍스 키(AQ.…, Vertex AI express): aiplatform 으로
+        return urllib.request.Request(f'https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent',
+                                      data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
     return urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
                                   data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', 'x-goog-api-key': k})
+
+
+KMODE = {}
+
+
+def key_mode(k):
+    """AQ.… 키는 AI Studio 키일 수도 버텍스 키일 수도 있음 → AI Studio 모델 목록이 열리면 'studio', 아니면 'vx' (한 번만 확인)"""
+    if not k.startswith('AQ.'):
+        return 'studio'
+    if k not in KMODE:
+        req = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers={'x-goog-api-key': k})
+        try:
+            with urllib.request.urlopen(req, timeout=20):
+                KMODE[k] = 'studio'
+        except urllib.error.HTTPError as e:
+            KMODE[k] = 'vx' if e.code in (400, 401, 403) else 'studio'
+        except Exception:
+            return 'studio'
+    return KMODE[k]
 
 
 def all_keys():
