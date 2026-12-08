@@ -156,7 +156,7 @@
             st = await rpc('zz_state', {}) || {};
             loadAt = Date.now(); build();
             if (!myAccs().length) view = { p: 'setup' };
-            render();
+            if (writing()) pendR = true; else render();
         } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
         loading = false;
     }
@@ -279,7 +279,20 @@
     function tab(p) { stack = []; view = { p: p }; render(); window.scrollTo(0, 0); }
     function hb(name, attr, label) { return '<button type="button" class="hb" ' + attr + ' aria-label="' + esc(label || '') + '">' + ic(name) + '</button>'; }
     function top(title, left, right, cls) { $('#top').className = cls || ''; $('#top').innerHTML = '<div class="tl">' + (left || '') + '</div><b class="tt">' + title + '</b><div class="tr">' + (right || '') + '</div>'; }
+    // 쓰던 글 지키기: 글을 쓰는 중이면 새로 그리지 않고, 그려야 할 때도 같은 화면이면 쓰던 걸 다시 넣어 줌
+    var pendR = false;
+    function fields() { return $$('#main input[id], #main textarea[id], #sheetBody input[id], #sheetBody textarea[id]').filter(function (e) { return e.type !== 'file' && e.type !== 'checkbox' && e.type !== 'radio' && e.type !== 'hidden'; }); }
+    function writing() { return fields().some(function (e) { return e.value.trim() && e.value !== e.defaultValue; }); }
+    document.addEventListener('focusout', function () { setTimeout(function () { if (pendR && !writing()) { pendR = false; render(); } }, 300); });
     function render() {
+        var k = JSON.stringify(view), keepV = {}, ae = document.activeElement, fo = ae && ae.id && $('#main').contains(ae) ? ae.id : '';
+        fields().forEach(function (e) { if (e.value !== e.defaultValue && $('#main').contains(e)) keepV[e.id] = e.value; });
+        pendR = false; draw();
+        if (k !== JSON.stringify(view)) return;
+        Object.keys(keepV).forEach(function (id) { var e = document.getElementById(id); if (e && e.value === e.defaultValue && 'value' in e) e.value = keepV[id]; });
+        if (fo && document.activeElement !== document.getElementById(fo)) { var f = document.getElementById(fo); if (f) try { f.focus({ preventScroll: true }); } catch (x) {} }
+    }
+    function draw() {
         var m = $('#main');
         if (!sess()) { $('#nav').hidden = true; return renderLogin(m); }
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
@@ -513,7 +526,7 @@
             var v = $('#cIn').value.trim(), c = cur(); if (!v || !c || twice('c|' + p.id + '|' + c.id + '|' + v)) return;
             var lid = uid(), rt = replyTo ? replyTo.id : '';
             p.comments = (p.comments || []).concat([{ id: lid, lid: lid, account: c.id, text: v, at: new Date().toISOString(), mine: true, reply_to: rt }]);
-            replyTo = null; render();
+            replyTo = null; $('#cIn').value = ''; render();
             try { await act([{ t: 'comment', ckey: c.ckey, post: p.id, lid: lid, text: v, reply_to: rt }]); } catch (e) { toast('댓글을 못 달았어요', 2000); }
             load(true);
         };
@@ -591,8 +604,15 @@
         var f = function (id, lab, v, ta) { return '<label class="fld"><span>' + lab + '</span>' + (ta ? '<textarea id="' + id + '" rows="2">' + esc(v || '') + '</textarea>' : '<input id="' + id + '" value="' + esc(v || '') + '" autocomplete="off" autocapitalize="off">') + '</label>'; };
         m.innerHTML = '<div class="page"><div class="e-av">' + av(a, 'big') + '<button type="button" id="eAv">사진 바꾸기</button><input type="file" id="eAvIn" accept="image/*" hidden></div>' +
             '<div class="grp">' + f('eN', '이름', a.name) + f('eH', '사용자 이름', a.handle) + f('eB', '소개', a.bio, true) + f('eC', '카테고리', a.category) + f('eL', '링크 (한 줄에 하나)', a.links, true) + '</div>' +
-            '<div class="grp"><label class="row"><span class="rt"><b>비공개 계정</b><small>서로 맞팔인 사람만 게시물을 봐요</small></span><input type="checkbox" class="sw" id="eP"' + (a.private ? ' checked' : '') + '></label></div></div>';
+            '<div class="grp"><label class="row"><span class="rt"><b>비공개 계정</b><small>서로 맞팔인 사람만 게시물을 봐요</small></span><input type="checkbox" class="sw" id="eP"' + (a.private ? ' checked' : '') + '></label></div>' +
+            (isChar(a) ? '' : '<p class="grp-h">공용 세계관</p><div class="grp"><label class="fld"><select class="sel" id="eW"><option value="">불러오는 중…</option></select></label></div>' +
+                '<p class="sub-note">고르면 그 세계관을 쓰는 캐릭터들이 나를 그 세계 사람으로 알고 대해요. 세계관 프로필에 내 아이디를 적어 두면 나이 · 호칭도 알아요.</p>') + '</div>';
         bindCommon();
+        var wPick = null;
+        if ($('#eW')) rpc('zz_worlds', {}).then(function (r) {
+            var e = $('#eW'); if (!e || !r) return; wPick = String((r.mine || {})[a.ckey] || '');
+            e.innerHTML = '<option value="">안 씀</option>' + (r.list || []).map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === wPick ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('');
+        }).catch(function () { var e = $('#eW'); if (e) e.innerHTML = '<option value="">못 불러왔어요 (서버 규칙을 다시 실행해 주세요)</option>'; });
         var photo = '';
         $('#eAv').onclick = function () { $('#eAvIn').click(); };
         $('#eAvIn').onchange = async function () { var fl = this.files[0]; if (!fl) return; try { photo = await shrink(fl, 400); var e = $('.e-av .av'); e.style.backgroundImage = 'url("data:image/jpeg;base64,' + photo + '")'; e.innerHTML = ''; } catch (x) { toast('사진을 못 읽었어요'); } };
@@ -602,7 +622,11 @@
             var x = { t: 'acc', ckey: a.ckey, handle: h, name: $('#eN').value.trim().slice(0, 40), bio: $('#eB').value.trim().slice(0, 300), category: $('#eC').value.trim().slice(0, 40), links: $('#eL').value.trim().slice(0, 500), site: back(), private: $('#eP').checked };
             if (photo) x.photo_data = photo;
             this.disabled = true;
-            try { await act([x]); toast('저장했어요'); if (photo) delete imgC[a.photo]; goBack(); load(true); }
+            try {
+                await act([x]);
+                var ew = $('#eW'); if (ew && wPick !== null && ew.value !== wPick) await rpc('zz_acc_world', { ck: a.ckey, wid: ew.value ? +ew.value : null });
+                toast('저장했어요'); if (photo) delete imgC[a.photo]; goBack(); load(true);
+            }
             catch (e) { this.disabled = false; toast(e.code === 'taken' ? '@' + h + ' 는 이미 다른 사람이 쓰고 있어요' : '저장을 못 했어요', 2400); }
         };
     }
@@ -768,16 +792,44 @@
         $$('[data-wed]', m).forEach(function (b) { b.onclick = function () { go({ p: 'wed', id: b.dataset.wed }); }; });
     }
     function renderWorldEdit(m) {
-        var w = (worlds || []).filter(function (x) { return String(x.id) === String(view.id); })[0] || { id: null, name: '', text: '' };
+        var w = (worlds || []).filter(function (x) { return String(x.id) === String(view.id); })[0] || { id: null, name: '', text: '', rels: '', profs: [] };
         top(w.id ? '세계관 고치기' : '새 세계관', hb('back', 'data-back="1"', '뒤로'), '<button type="button" class="tb-pri" id="wGo">저장</button>');
         m.innerHTML = '<div class="page"><div class="grp"><label class="fld"><span>이름</span><input id="wN" maxlength="40" value="' + esc(w.name) + '" placeholder="예: 마법 학교"></label>' +
-            '<label class="fld"><span>내용</span><textarea id="wT" rows="16" maxlength="20000" placeholder="세계 · 장소 · 규칙 · 인물 관계 등">' + esc(w.text) + '</textarea></label></div>' +
+            '<label class="fld"><span>내용</span><textarea id="wT" rows="14" maxlength="20000" placeholder="세계 · 장소 · 규칙 등">' + esc(w.text) + '</textarea></label>' +
+            '<label class="fld"><span>관계 · 러브라인</span><textarea id="wR" rows="8" maxlength="10000" placeholder="한 줄에 하나씩&#10;@아이디 - @아이디 : 연인 (사귄 지 1년)&#10;@아이디 → @아이디 : 짝사랑&#10;@아이디 - @아이디 : 소꿉친구, 서로 티격태격">' + esc(w.rels || '') + '</textarea></label>' +
+            '<p class="sub-note">이 세계관을 고른 캐릭터들이 서로 누가 어떤 사이인지 알고 디엠 · 댓글을 해요. 자기 아이디가 들어간 줄은 더 중요하게 봐요.</p></div>' +
+            '<p class="grp-h">프로필 (로어북)</p><div id="wPf"></div><button type="button" class="pill pf-add" id="wPfAdd">' + ic('plus', 'tiny') + '<span>프로필 추가</span></button>' +
+            '<p class="sub-note">아이디마다 나이 · 프로필 · 남을 부르는 호칭을 적어 두면, 이 세계관을 쓰는 캐릭터들이 디엠 · 댓글에서 서로를 알아보고 그 호칭으로 불러요. 유저 아이디도 적을 수 있어요.</p>' +
             (w.id ? '<div class="grp"><button type="button" class="row danger" id="wDel"><span class="ri">' + ic('trash') + '</span><span class="rt"><b>이 세계관 지우기</b><small>고른 캐릭터들은 \'안 씀\'이 돼요</small></span></button></div>' : '') + '</div>';
         bindCommon();
+        var pfN = 0, pfBox = $('#wPf');
+        var pfAdd = function (x) {
+            var i = pfN++, d = document.createElement('div'); d.className = 'grp pf-card';
+            d.innerHTML = '<div class="pf-top"><label class="fld"><span>아이디</span><input id="pfH' + i + '" maxlength="31" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@아이디" value="' + esc(x.h ? '@' + String(x.h).replace(/^@/, '') : '') + '"></label>' +
+                '<button type="button" class="pf-x" aria-label="이 프로필 빼기">' + ic('x', 'tiny') + '</button></div>' +
+                '<div class="pf-2"><label class="fld"><span>이름</span><input id="pfN' + i + '" maxlength="40" value="' + esc(x.name || '') + '" placeholder="예: 한서준"></label>' +
+                '<label class="fld"><span>나이</span><input id="pfA' + i + '" maxlength="20" value="' + esc(x.age || '') + '" placeholder="예: 24"></label></div>' +
+                '<label class="fld"><span>프로필</span><textarea id="pfP' + i + '" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치">' + esc(x.prof || '') + '</textarea></label>' +
+                '<label class="fld"><span>호칭 (이 사람이 남을 부르는 말)</span><textarea id="pfC' + i + '" rows="3" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠&#10;@아이디 : 야, 꼬맹이">' + esc(x.calls || '') + '</textarea></label>';
+            pfBox.appendChild(d);
+            d.querySelector('.pf-x').onclick = function () { if (($('#pfH' + i).value + $('#pfP' + i).value).trim() && !confirm('이 프로필을 뺄까요?')) return; d.remove(); };
+            atMention($('#pfC' + i));
+            return d;
+        };
+        (Array.isArray(w.profs) ? w.profs : []).forEach(pfAdd);
+        $('#wPfAdd').onclick = function () { var d = pfAdd({}); d.querySelector('input').focus(); };
+        var pfGet = function () {
+            return $$('.pf-card', pfBox).map(function (d) {
+                var v = function (k) { var e = d.querySelector('[id^="' + k + '"]'); return e ? e.value.trim() : ''; };
+                return { h: v('pfH').replace(/^@/, '').toLowerCase(), name: v('pfN'), age: v('pfA'), prof: v('pfP'), calls: v('pfC') };
+            }).filter(function (x) { return x.h; });
+        };
         $('#wGo').onclick = async function () {
             var n = $('#wN').value.trim(); if (!n) return toast('이름을 적어 주세요');
+            var pf = pfGet(), bad = pf.filter(function (x) { return !/^[a-z0-9._가-힣]{1,30}$/.test(x.h); })[0];
+            if (bad) return toast('@' + bad.h + ' : 아이디가 이상해요', 2200);
             this.disabled = true;
-            try { await rpc('zu_world_save', { wid: w.id, nm: n, t: $('#wT').value }); await loadWorlds(); toast('저장했어요'); goBack(); }
+            try { await rpc('zu_world_save', { wid: w.id, nm: n, t: $('#wT').value, rl: $('#wR').value, pf: pf }); await loadWorlds(); toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요', 4000); }
         };
         var d = $('#wDel'); if (d) d.onclick = async function () {
@@ -827,14 +879,14 @@
                 '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (charCfg.has_key ? '새 키로 바꾸기' : 'AIza… 로 시작하는 키 붙여 넣기') + '"></label>' +
                 '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
             '<p class="desc">본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
-                '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 게시물 · 댓글 · 사진 하루 한도가 없어져요 (디엠은 상대마다 하루 10번 그대로).</p>' +
+                '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10). 디엠은 상대마다 하루 10번, 캐릭터가 먼저 말 거는 건 하루 6번 그대로라 구글 무료 한도를 금방 다 쓰지 않아요.</p>' +
             (charCfg.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
                 '<label class="row"><span class="rt"><b>글 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
                 '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
                 '<datalist id="mList">' + (charCfg.mlist || []).filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
                 '<datalist id="imList">' + (charCfg.mlist || []).filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
                 '<p class="desc">' + ((charCfg.mlist || []).length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '키를 다시 등록하면 쓸 수 있는 모델 목록을 불러와요. 모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash).') + '</p>' : '') +
-            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
+            (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('spont', '먼저 말 걸기 (다른 캐릭터한테)') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         if (!refsDraft || refsDraft.acc !== a.id) refsDraft = { acc: a.id, l: (charCfg.look_refs || []).map(function (id) { return { id: id }; }) };
         var drawRefs = function () {
@@ -1027,7 +1079,7 @@
         var send = async function () {
             var v = $('#dIn').value.trim(); if (!v || twice('d|' + view.me + '|' + view.to + '|' + v)) return;
             var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: view.to, text: v, created_at: new Date().toISOString(), pend: 1 };
-            dmLocal.push(d); render(); $('#dIn').focus();
+            dmLocal.push(d); $('#dIn').value = ''; render(); $('#dIn').focus();
             try { await act([{ t: 'dm', ckey: my.ckey, to: view.to, text: v, lid: lid }]); } catch (e) { toast('못 보냈어요', 2000); }
             load(true);
         };
@@ -1086,7 +1138,7 @@
             var me = (document.querySelector('meta[name=build]') || {}).content || ''; if (!me || me === 'dev') return;
             var r = await fetch(location.pathname + '?nb=' + Date.now(), { cache: 'no-store' }); var t = await r.text();
             var m = /<meta name="build" content="([^"]+)"/.exec(t);
-            if (m && m[1] !== me && !$('#cIn:focus, #dIn:focus, #nTx:focus')) { try { if (sessionStorage.getItem('zu_bt') === m[1]) return; sessionStorage.setItem('zu_bt', m[1]); } catch (e) {} location.reload(); }
+            if (m && m[1] !== me && !writing() && !$('input:focus, textarea:focus')) { try { if (sessionStorage.getItem('zu_bt') === m[1]) return; sessionStorage.setItem('zu_bt', m[1]); } catch (e) {} location.reload(); }
         } catch (e) {}
     }
     function boot() { st = null; render(); }

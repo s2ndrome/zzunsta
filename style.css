@@ -365,3 +365,14 @@ html, body { font-size: 13px; }
 #lkCode { letter-spacing: .12em; }
 .lk-in { display: flex; gap: 8px; align-items: center; }
 .lk-in .in { flex: 1; margin: 0; text-transform: uppercase; letter-spacing: .1em; }
+
+.sub-note { font-size: 12px; color: var(--sub); margin: 6px 4px 0; line-height: 1.5; }
+
+/* 세계관 프로필 (로어북) */
+.pf-card { position: relative; }
+.pf-top { display: flex; align-items: flex-end; gap: 8px; }
+.pf-top .fld { flex: 1; }
+.pf-x { flex: none; width: 34px; height: 34px; margin: 0 10px 10px 0; border-radius: 50%; display: grid; place-items: center; color: var(--sub, #8e8e8e); }
+.pf-2 { display: grid; grid-template-columns: 1fr 90px; }
+.pf-add { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px 16px; }
+.pf-card + .pf-card { margin-top: 12px; }

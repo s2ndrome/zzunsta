@@ -30,7 +30,8 @@ MODELS = [m.strip() for m in (os.environ.get('ZU_MODELS') or 'gemini-4-neon,gemi
 IMG_MODELS = [m.strip() for m in (os.environ.get('ZU_IMG_MODELS') or 'gemini-nano-banana-2.1,gemini-3.1-flash-image,gemini-3.1-flash-lite-image').split(',') if m.strip()]
 LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
          'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)', 'it': '이탈리아어(Italiano)'}
-MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 2
+MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 1
+SPONT_P = 0.25                                      # 친구 새 글에 먼저 댓글 달 확률 (하루 'spont' 한도 안에서)
 DEADLINE = time.time() + 12 * 60
 ERR = {}
 AUTO_AT = {}
@@ -351,7 +352,37 @@ def mock_text(prompt):
 
 
 # ---------------------------------------------------------------- 프롬프트
-def system_for(c, world):
+def prof_block(handle, profs):
+    """세계관의 캐릭터 프로필 (로어북): 모두의 프로필 + 내 프로필 · 내가 부르는 호칭 · 남이 나를 부르는 호칭"""
+    h = str(handle or '').lower().lstrip('@')
+    rows, me_, called = [], None, []
+    for x in (profs or [])[:40]:
+        if not isinstance(x, dict):
+            continue
+        xh = str(x.get('h') or '').strip().lower().lstrip('@')
+        if not xh:
+            continue
+        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age')) if str(x.get(f) or '').strip())
+        body = str(x.get('prof') or '').strip()[:1500]
+        calls = str(x.get('calls') or '').strip()[:800]
+        rows.append(head + (('\n  ' + body.replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
+        if xh == h:
+            me_ = (head, body, calls)
+        else:
+            for ln in calls.splitlines():
+                if re.search(r'@' + re.escape(h) + r'(?![a-z0-9._])', ln, re.I):
+                    called.append(f'@{xh} 는 너를 ' + re.sub(r'^.*?@' + re.escape(h) + r'\s*[:：→\-]*\s*', '', ln, flags=re.I).strip()[:60] + ' 라고 불러')
+    if not rows:
+        return ''
+    out = '\n# 이 세계 캐릭터들의 프로필 (디엠 · 댓글에서 이 아이디를 만나면 이 사람인 줄 알고 나이 · 성격 · 호칭에 맞게)\n' + '\n'.join(rows)[:8000]
+    if me_:
+        out += '\n# 너의 프로필 (가장 중요)\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (꼭 이대로 불러)\n' + me_[2] if me_[2] else '')
+    if called:
+        out += '\n# 남들이 너를 부르는 호칭\n' + '\n'.join(called)[:1000]
+    return out
+
+
+def system_for(c, world, rels='', profs=None):
     lang = c.get('lang') or 'ko'
     rule = ''
     if lang != 'ko' and lang in LANGS:
@@ -364,6 +395,13 @@ def system_for(c, world):
     if rel:                                         # 아는 사람들: 디엠 · 댓글에서 (@아이디) 로 알아봄
         lk += '\n# 관계 (이 아이디들은 이미 아는 사이. 디엠 · 댓글에서 이 아이디가 보이면 이 관계대로 대해)\n' + rel
     w = f"\n# 세계관 (이 세계 안에서 사는 사람처럼)\n{world[:6000]}" if world else ''
+    if (rels or '').strip():                        # 세계관의 관계 · 러브라인 (@아이디 - @아이디 : 관계)
+        h = '@' + str(c.get('handle') or '').lower()
+        mine_ = [l for l in rels.splitlines() if h in l.lower()]
+        w += ('\n# 이 세계 사람들의 관계 · 러브라인 (디엠 · 댓글에서 이 아이디들을 만나면 이 관계대로. 누가 누구랑 어떤 사이인지 알고 행동해)\n' + rels.strip()[:4000] +
+              ('\n# 그중 너(' + h + ')의 관계 (가장 중요)\n' + '\n'.join(mine_)[:1500] if mine_ else ''))
+    if world or rels:
+        w += prof_block(c.get('handle'), profs)
     return (f"너는 인스타그램 같은 SNS 'zzunsta' 를 쓰는 캐릭터 '{c.get('name') or c.get('handle')}' (@{c.get('handle')}) 야.\n"
             f"# 캐릭터\n{(c.get('persona') or '').strip()[:4000] or '평범하고 다정한 사람'}\n"
             f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{lk}{w}{rule}\n"
@@ -402,8 +440,9 @@ def run_char(c, worlds):
     o, me = c['owner'], c['account']
     seen = ts(c.get('seen'))
     st = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
-    world = (worlds.get(str(c.get('world_id'))) or {}).get('text', '') if c.get('world_id') else ''
-    sysp = system_for(c, world)
+    wd = (worlds.get(str(c.get('world_id'))) or {}) if c.get('world_id') else {}
+    world = wd.get('text', '')
+    sysp = system_for(c, world, wd.get('rels', ''), wd.get('profs'))
     acts, newest, posted = [], seen, False
     _refs = []
 
@@ -437,11 +476,12 @@ def run_char(c, worlds):
                     keep_from(first_in(x))
                 break
             th = [d for d in dms if {d.get('from_acc'), d.get('to_acc')} == {me, other}][-16:]
-            if len(th) >= 6 and all(d.get('bot') for d in th[-6:]):
-                continue                            # 캐릭터끼리 끝없이 주고받는 것 막기 (사람이 끼면 다시)
-            if not rpc('zu_use', {'o': o, 'k': 'reply:' + other}):
-                continue                            # 이 상대와는 오늘 10번 다 함 → 내일 (다른 상대는 계속)
             them = who(st, other)
+            if len(th) >= 4 and all(d.get('bot') for d in th[-4:]):
+                continue                            # 캐릭터끼리 끝없이 주고받는 것 막기 (사람이 끼면 다시)
+            uk = 'spont' if is_char(them) else 'reply:' + other   # 캐릭터끼리 디엠은 작은 하루 한도
+            if not rpc('zu_use', {'o': o, 'k': uk}):
+                continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
             hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
             p = (f"# {label(them)} 와(과)의 디엠 (오래된 것부터)\n{hist}\n\n"
                  '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지.\n'
@@ -455,9 +495,9 @@ def run_char(c, worlds):
                 if t:
                     acts.append({'t': 'dm', 'ckey': 'zu-ai', 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
             if len(acts) > n0:
-                acts[n0]['_u'] = ['reply:' + other]      # 말풍선 여러 개여도 한 번만
+                acts[n0]['_u'] = [uk]                    # 말풍선 여러 개여도 한 번만
             else:
-                unuse(o, 'reply:' + other)
+                unuse(o, uk)
             if not r:
                 err('디엠 답 못 읽음')
 
@@ -485,28 +525,29 @@ def run_char(c, worlds):
                 for _, x in todo[i:]:
                     keep_from(x.get('at'))
                 break
-            if not rpc('zu_use', {'o': o, 'k': 'comment'}):
-                break
             a = who(st, cm.get('account'))
+            uk = 'spont' if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
+            if not rpc('zu_use', {'o': o, 'k': uk}):
+                continue
             q = (f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
                  '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
             if not t:
                 keep_from(cm.get('at'))
-                unuse(o, 'comment')
+                unuse(o, uk)
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']})
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk]})
 
     # 2-1) 나를 @태그한 게시물 · 댓글 → 꼭 댓글 달러 감
     tag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
     tagged, went = [], set()
     for p in posts:
         mycm = [cm for cm in p.get('comments') or [] if cm.get('account') == me]
-        if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm and may_talk(c, st, p.get('account')):
+        if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm and not is_char(who(st, p.get('account'))):
             tagged.append((ts(p.get('at')), p, None))
         for cm in p.get('comments') or []:
-            if (cm.get('account') != me and ts(cm.get('at')) > seen and tag.search(cm.get('text') or '')
+            if (cm.get('account') != me and ts(cm.get('at')) > seen and tag.search(cm.get('text') or '') and not is_char(who(st, cm.get('account')))
                     and cm.get('id') not in replied and not (p.get('account') == me) and len(mycm) < 6
                     and may_talk(c, st, cm.get('account'), root_of(p, cm) or p.get('account'))):
                 tagged.append((ts(cm.get('at')), p, cm))
@@ -547,7 +588,7 @@ def run_char(c, worlds):
         newest = max(newest, ts(p.get('at')))
         if not any(l.get('account') == me for l in p.get('likes') or []):
             acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
-        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
+        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < SPONT_P and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont'}):
             nc += 1
             a = who(st, p.get('account'))
             q = (f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
@@ -555,9 +596,9 @@ def run_char(c, worlds):
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
             if t:
-                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['comment']})
+                acts.append({'t': 'comment', 'ckey': 'zu-ai', 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['spont']})
             else:
-                unuse(o, 'comment')
+                unuse(o, 'spont')
 
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
     def make_post(note='', want_img=None):
@@ -651,6 +692,10 @@ def main(quiet=False):
     worlds = rpc('zu_work_worlds') or {}
     WORLD_OF.clear()
     WORLD_OF.update({x['account']: x.get('world_id') for x in chars if x.get('world_id')})
+    try:                                            # t · cotalk 캐릭터가 고른 세계관도 (같은 세계관끼리면 먼저 말 걸 수 있게)
+        WORLD_OF.update({k: v for k, v in (rpc('zu_work_accworlds') or {}).items() if v and k not in WORLD_OF})
+    except Exception:
+        err('t·cotalk 세계관 못 읽음')
     random.shuffle(chars)
     chars.sort(key=lambda c: not c.get('ask_at'))      # 부탁받은 캐릭터 먼저
     done = n = 0
