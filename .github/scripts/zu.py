@@ -73,6 +73,17 @@ def keys():
     return out
 
 
+def gerr(e):
+    """구글 오류 이유 코드만 (예: API_KEY_INVALID). 내용 · 키는 안 찍음"""
+    try:
+        j = json.loads(e.read() or b'{}').get('error') or {}
+        rs = [d.get('reason') for d in j.get('details') or [] if isinstance(d, dict) and d.get('reason')]
+        code = (rs[0] if rs else j.get('status')) or ''
+        return ' ' + re.sub(r'[^A-Z0-9_]', '', str(code))[:40] if code else ''
+    except Exception:
+        return ''
+
+
 def why(e):
     """오류 종류만 (메시지에 키가 섞일 수 있어서 내용은 안 찍음)"""
     n = type(e).__name__
@@ -114,7 +125,7 @@ def gemini(system, prompt):
                 err('빈 답')
                 break
             except urllib.error.HTTPError as e:
-                err(f'HTTP {e.code}')
+                err(f'HTTP {e.code}{gerr(e)}')
                 if e.code in (400, 404):
                     break                     # 이 모델은 안 됨 → 다음 모델
             except Exception as e:
@@ -145,7 +156,7 @@ def gemini_img(desc, look=''):
                 err('그림 없음')
                 break
             except urllib.error.HTTPError as e:
-                err(f'그림 HTTP {e.code}')
+                err(f'그림 HTTP {e.code}{gerr(e)}')
                 if e.code in (400, 404):
                     break
             except Exception as e:
