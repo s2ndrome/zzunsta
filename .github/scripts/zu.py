@@ -33,7 +33,8 @@ LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)
 MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 2
 DEADLINE = time.time() + 12 * 60
 ERR = {}
-AUTO_AT = {}                                        # 1분마다 돌아도 '새 글 올릴까' 는 20분에 한 번만
+AUTO_AT = {}
+WORLD_OF = {}                                       # 캐릭터 계정 → 쓰는 공용 세계관 (없으면 안 들어 있음)                                        # 1분마다 돌아도 '새 글 올릴까' 는 20분에 한 번만
 
 
 def err(kind):
@@ -376,6 +377,22 @@ def who(st, acc_id):
     return {}
 
 
+def is_char(a):
+    lk = re.sub(r'^[^-]+-', '', str((a or {}).get('ckey') or ''))
+    return bool(lk) and not re.match(r'me(_|$)', lk)
+
+
+def may_talk(c, st, acc_id, root=None):
+    """캐릭터끼리는 같은 공용 세계관을 쓸 때만 먼저 댓글 · 답글. 유저(사람)가 시작한 글 · 댓글 흐름이면 괜찮음"""
+    a = who(st, acc_id)
+    if not a or not is_char(a):
+        return True
+    if root and not is_char(who(st, root)):
+        return True
+    w = c.get('world_id')
+    return bool(w) and WORLD_OF.get(acc_id) == w
+
+
 def label(a):
     return f"{a.get('name') or a.get('handle') or '누군가'}(@{a.get('handle') or '?'})"
 
@@ -449,11 +466,18 @@ def run_char(c, worlds):
     mine = [p for p in posts if p.get('account') == me]
     replied = {cm.get('reply_to') for p in mine for cm in p.get('comments') or [] if cm.get('account') == me}
     todo = []
+
+    def root_of(p, cm):                             # 이 댓글 흐름을 시작한 사람 (맨 위 댓글 쓴 사람)
+        by = {x.get('id'): x for x in p.get('comments') or []}
+        x, n = cm, 0
+        while x.get('reply_to') and by.get(x['reply_to']) and n < 30:
+            x, n = by[x['reply_to']], n + 1
+        return x.get('account') if x is not cm else None
     for p in mine:
         for cm in p.get('comments') or []:
             if cm.get('account') != me and ts(cm.get('at')) > seen:
                 newest = max(newest, ts(cm.get('at')))
-                if cm.get('id') not in replied:
+                if cm.get('id') not in replied and may_talk(c, st, cm.get('account'), root_of(p, cm)):
                     todo.append((p, cm))
     if c.get('auto_reply', True):
         for i, (p, cm) in enumerate(todo):
@@ -479,11 +503,12 @@ def run_char(c, worlds):
     tagged, went = [], set()
     for p in posts:
         mycm = [cm for cm in p.get('comments') or [] if cm.get('account') == me]
-        if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm:
+        if p.get('account') != me and ts(p.get('at')) > seen and tag.search(p.get('text') or '') and not mycm and may_talk(c, st, p.get('account')):
             tagged.append((ts(p.get('at')), p, None))
         for cm in p.get('comments') or []:
             if (cm.get('account') != me and ts(cm.get('at')) > seen and tag.search(cm.get('text') or '')
-                    and cm.get('id') not in replied and not (p.get('account') == me) and len(mycm) < 6):
+                    and cm.get('id') not in replied and not (p.get('account') == me) and len(mycm) < 6
+                    and may_talk(c, st, cm.get('account'), root_of(p, cm) or p.get('account'))):
                 tagged.append((ts(cm.get('at')), p, cm))
     tagged.sort(key=lambda x: x[0])
     for i, (at, p, cm) in enumerate(tagged):
@@ -522,7 +547,7 @@ def run_char(c, worlds):
         newest = max(newest, ts(p.get('at')))
         if not any(l.get('account') == me for l in p.get('likes') or []):
             acts.append({'t': 'like', 'ckey': 'zu-ai', 'post': p['id']})
-        if p['id'] not in went and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
+        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < 0.5 and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'comment'}):
             nc += 1
             a = who(st, p.get('account'))
             q = (f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
@@ -624,6 +649,8 @@ def main(quiet=False):
     chars = rpc('zu_work_list') or []
     shared = bool(keys()) or bool(MOCK)
     worlds = rpc('zu_work_worlds') or {}
+    WORLD_OF.clear()
+    WORLD_OF.update({x['account']: x.get('world_id') for x in chars if x.get('world_id')})
     random.shuffle(chars)
     chars.sort(key=lambda c: not c.get('ask_at'))      # 부탁받은 캐릭터 먼저
     done = n = 0
