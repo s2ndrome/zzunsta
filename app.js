@@ -293,7 +293,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
@@ -834,6 +834,7 @@
             (!hasChar ? row('data-mk="ai"', 'face', '캐릭터 계정 만들기', '1인당 1개') : '') +
             row('data-accs="1"', 'swap', '계정 바꾸기', l.length + '개') +
             (ownZu(c) ? row('data-del="1"', 'trash', (isChar(c) ? '캐릭터' : '계정') + ' 삭제', esc('@' + c.handle) + ' · 게시물 · 댓글 · 디엠도 같이 지워져요', 'danger') : '') + '</div>' +
+            '<p class="grp-h">AI</p><div class="grp">' + row('data-go="ai"', 'key', '내 AI 키 · 모델', aiCfg && !aiCfg.err ? (aiCfg.has_key ? '내 키 등록됨 · 글 모델 ' + esc(aiCfg.model ? mName(aiCfg.model) : '기본') : '내 키 없음 · 공용 키로 움직여요') : '구글 AI 키 · 모델 고르기 · 사용 내역 (내 모든 계정에 같이)') + '</div>' +
             '<p class="grp-h">앱</p><div class="grp"><div class="row"><span class="ri">' + ic('sun') + '</span><span class="rt"><b>화면 모드</b></span><span class="seg" id="thm">' +
                 [['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(function (x) { return '<button type="button" data-thm="' + x[0] + '"' + (theme() === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</span></div>' +
             '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>디엠 번역 보기</b><small>외국어 디엠 밑에 한국어 번역. 글 · 댓글은 밑의 ‘번역 보기’를 누르면 보여요</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
@@ -1017,21 +1018,7 @@
 '</div>' +
             '<p class="grp-h">언어</p><div class="grp"><label class="row"><span class="rt"><b>캐릭터가 쓰는 말</b><small>한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요</small></span>' +
                 '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((cv.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
-            '<p class="grp-h">내 AI 키 (선택)</p><div class="grp">' +
-                '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (charCfg.has_key ? '등록됨 · 내 키와 내가 고른 모델로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (charCfg.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
-                '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (charCfg.has_key ? '새 키로 바꾸기' : 'AIza… 나 AQ. … 로 시작하는 키 붙여 넣기') + '"></label>' +
-                '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
-            '<p class="desc">본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
-                '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10). 디엠은 상대마다 하루 10번, 캐릭터가 먼저 말 거는 건 하루 6번 그대로라 구글 무료 한도를 금방 다 쓰지 않아요.</p>' +
-            (charCfg.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
-                '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
-                '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (m) { return '<button type="button" class="mchip' + ((cv.model || '') === m[0] ? ' on' : '') + '" data-m="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
-                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>' + (charCfg.admin ? '오푸스 5.5 는 관리자 버텍스로 움직여요. 제미나이보다 비용이 훨씬 커요. 안 되면 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.' : '오푸스 5.5 는 관리자 캐릭터만 쓸 수 있어요 (구글 AI Studio 키로는 못 불러요). 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.') + '</p>' +
-                '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
-                '<datalist id="mList">' + (charCfg.mlist || []).filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
-                '<datalist id="imList">' + (charCfg.mlist || []).filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
-                '<p class="desc">' + ((charCfg.mlist || []).length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요.' : '키를 다시 등록하면 쓸 수 있는 모델 목록을 불러와요. 모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash).') + '</p>' : '') +
-            mhistHtml(charCfg.mhist || []) +
+            '<p class="grp-h">AI 키 · 모델</p><div class="grp"><button type="button" class="row" data-go="ai"><span class="rt"><b>내 AI 키 · 모델 · 사용 내역</b><small>설정 → 내 AI 키 · 모델 (내 모든 계정에 같이 적용)</small></span><span class="chev">' + ic('chev') + '</span></button></div>' +
             (Object.keys(lim).length ? '<p class="grp-h">오늘 쓴 양</p><div class="grp">' + (lim.reply != null ? '<div class="row"><span class="rt"><b>디엠 답장</b><small>상대마다 하루 ' + lim.reply + '번까지 · 짧게</small></span><small>' + (u.reply || 0) + '번</small></div>' : '') + us('comment', '댓글') + us('spont', '먼저 말 걸기 (다른 캐릭터한테)') + us('post', '게시물') + us('img', '사진') + '</div>' : '') + '</div>';
         bindCommon();
         if (!refsDraft || refsDraft.acc !== a.id) refsDraft = { acc: a.id, l: (charCfg.look_refs || []).map(function (id) { return { id: id }; }) };
@@ -1050,23 +1037,61 @@
             drawRefs();
         };
         mountBonds($('#chBonds'), $('#chRel'));
-        if ($('#chMc')) {
-            var mSync = function () { var v = $('#chM').value.trim(); $$('#chMc .mchip').forEach(function (b) { b.classList.toggle('on', b.dataset.m === v); }); $('#chMn').hidden = !/^claude/.test(v); };
-            $$('#chMc .mchip').forEach(function (b) { b.onclick = function () { $('#chM').value = b.dataset.m; $('#chM').dispatchEvent(new Event('input')); }; });
-            $('#chM').addEventListener('input', mSync);
-        }
-        var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chM: 'model', chIM: 'img_model' };
+        var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id' };
         var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
         Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });
         $('#chGo').onclick = async function () {
             var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000), relations: $('#chRel').value.trim().slice(0, 3000),
-                model: $('#chM') ? $('#chM').value.trim().slice(0, 80) : (charCfg.model || ''), img_model: $('#chIM') ? $('#chIM').value.trim().slice(0, 80) : (charCfg.img_model || '') };
+                model: charCfg.model || '', img_model: charCfg.img_model || '' };
             if (refsDraft && refsDraft.dirty) v.refs = refsDraft.l.map(function (r) { return r.id || { data: r.data }; });
             this.disabled = true;
             try { await rpc('zu_char_set', { v: v }); var nr = v.refs; delete v.refs; Object.assign(charCfg, v); if (nr) { charCfg = null; refsDraft = null; } try { localStorage.removeItem(dk); } catch (e) {} toast('저장했어요'); goBack(); }
             catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
         };
-        // 내 키: 구글에 바로 확인(모델 목록) → 서버에 저장. 이 기기에는 안 남김
+    }
+
+    // ---- 내 AI 키 · 모델 · 사용 내역 (로그인 한 사람 단위: 내 모든 계정 · 캐릭터에 같이 적용)
+    var aiCfg = null;
+    function mlist() { try { return JSON.parse(kept('zu_mlist') || '[]') || []; } catch (e) { return []; } }
+    function renderAi(m) {
+        top('AI 키 · 모델', hb('back', 'data-back="1"', '뒤로'), aiCfg && aiCfg.has_key ? '<button type="button" class="tb-pri" id="aiGo">저장</button>' : '');
+        if (!aiCfg) {
+            m.innerHTML = '<p class="empty">불러오는 중…</p>'; bindCommon();
+            rpc('zu_ai_get', {}).then(function (r) { aiCfg = r || {}; if (view.p === 'ai') render(); })
+                .catch(function () { aiCfg = { err: 1 }; if (view.p === 'ai') render(); });
+            return;
+        }
+        var cv = aiCfg, ml = mlist();
+        m.innerHTML = '<div class="page">' +
+            (aiCfg.err ? '<p class="desc">서버 규칙(SQL)이 옛날 버전이라 불러오지 못했어요. SQL 복사 페이지에서 새로 복사해 Supabase 에서 다시 실행해 주세요.</p>' : '') +
+            '<p class="grp-h">내 AI 키 (선택)</p><div class="grp">' +
+                '<div class="row"><span class="rt"><b>Google AI 키</b><small>' + (cv.has_key ? '등록됨 · 내 모든 캐릭터가 이 키와 고른 모델로 움직여요' : '없음 · zzunsta 공용 키로 움직여요 (하루 한도 있음)') + '</small></span>' + (cv.has_key ? '<button type="button" class="pill sm" id="keyDel">지우기</button>' : '') + '</div>' +
+                '<label class="fld"><input class="in" id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="' + (cv.has_key ? '새 키로 바꾸기' : 'AIza… 나 AQ. … 로 시작하는 키 붙여 넣기') + '"></label>' +
+                '<div class="row"><button type="button" class="pill pri" id="keyGo">확인하고 등록</button></div></div>' +
+            '<p class="desc">키는 로그인한 사람 단위라 내 모든 계정 · 캐릭터에 같이 써요. 본인 구글 계정으로 키를 직접 받아 와야 해요: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → Create API key → 복사해서 위에 붙여 넣기. 사용 요금은 본인 구글 계정에 나와요 (무료 한도 안이면 0원). ' +
+                '키는 서버에만 저장되고 이 화면에도 다시 안 보여요. 내 키를 쓰면 하루 한도가 넉넉해져요 (댓글 100 · 게시물 6 · 사진 10).</p>' +
+            (cv.has_key ? '<p class="grp-h">모델</p><div class="grp">' +
+                '<label class="row"><span class="rt"><b>글 모델</b><small>아래에서 고르거나 직접 써요 · 비워 두면 기본 모델</small></span><input class="in sel" id="chM" list="mList" placeholder="기본" value="' + esc(cv.model || '') + '"></label>' +
+                '<div class="mchips" id="chMc">' + [['', '기본']].concat(PRESET_M).map(function (x) { return '<button type="button" class="mchip' + ((cv.model || '') === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+                '<p class="desc mnote" id="chMn"' + (/^claude/.test(cv.model || '') ? '' : ' hidden') + '>' + (cv.admin ? '오푸스 5.5 는 관리자 버텍스로 움직여요. 제미나이보다 비용이 훨씬 커요. 안 되면 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.' : '오푸스 5.5 는 관리자만 쓸 수 있어요 (구글 AI Studio 키로는 못 불러요). 고르면 저장은 되지만 실제로는 기본 모델(네온 → 3.8 플래시)로 대신 움직여요.') + '</p>' +
+                '<label class="row"><span class="rt"><b>사진 모델</b><small>비워 두면 기본 모델</small></span><input class="in sel" id="chIM" list="imList" placeholder="기본" value="' + esc(cv.img_model || '') + '"></label>' +
+                '<datalist id="mList">' + ml.filter(function (x) { return !/image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+                '<datalist id="imList">' + ml.filter(function (x) { return /image/.test(x); }).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
+                '<p class="desc">' + (ml.length ? '칸을 누르면 내 키로 쓸 수 있는 모델 목록이 나와요. 고르고 위의 저장을 눌러 주세요.' : '모델 이름을 직접 써도 돼요 (예: gemini-3.8-flash). 고르고 위의 저장을 눌러 주세요.') + '</p>' : '') +
+            mhistHtml(cv.mhist || []) + '</div>';
+        bindCommon();
+        if ($('#chMc')) {
+            var mSync = function () { var v = $('#chM').value.trim(); $$('#chMc .mchip').forEach(function (b) { b.classList.toggle('on', b.dataset.m === v); }); $('#chMn').hidden = !/^claude/.test(v); };
+            $$('#chMc .mchip').forEach(function (b) { b.onclick = function () { $('#chM').value = b.dataset.m; mSync(); }; });
+            $('#chM').addEventListener('input', mSync);
+        }
+        if ($('#aiGo')) $('#aiGo').onclick = async function () {
+            var mm = $('#chM').value.trim().slice(0, 80), im = $('#chIM').value.trim().slice(0, 80);
+            this.disabled = true;
+            try { await rpc('zu_ai_model', { m: mm, im: im }); aiCfg.model = mm; aiCfg.img_model = im; toast('저장했어요'); goBack(); }
+            catch (e) { this.disabled = false; toast('저장을 못 했어요', 2000); }
+        };
+        // 내 키: 구글에 바로 확인(모델 목록) → 서버에 저장. 키는 이 기기에 안 남김 (모델 이름 목록만)
         $('#keyGo').onclick = async function () {
             var k = $('#keyIn').value.trim(), b = this;
             if (!/^[A-Za-z0-9._-]{20,300}$/.test(k)) return toast('키 모양이 아니에요. AI Studio 에서 복사한 키를 그대로 붙여 넣어 주세요', 2600);
@@ -1079,15 +1104,15 @@
             } catch (e) {}
             try { await rpc('zu_key_set', { k: k }); } catch (e) { b.disabled = false; b.textContent = '확인하고 등록'; return toast('등록을 못 했어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요', 2600); }
             $('#keyIn').value = ''; k = '';
-            charCfg.has_key = true; if (list) charCfg.mlist = list;
+            aiCfg.has_key = true; if (list) keep('zu_mlist', JSON.stringify(list));
+            if (charCfg) charCfg.has_key = true;
             toast(list ? '등록했어요. 모델을 골라 보세요' : '등록했어요', 2000); render();
         };
         if ($('#keyDel')) $('#keyDel').onclick = async function () {
             if (!confirm('내 AI 키를 지울까요? 다시 공용 키로 움직여요.')) return;
-            try { await rpc('zu_key_set', { k: '' }); charCfg.has_key = false; charCfg.mlist = null; toast('지웠어요'); render(); } catch (e) { toast('못 지웠어요'); }
+            try { await rpc('zu_key_set', { k: '' }); aiCfg = null; if (charCfg) charCfg.has_key = false; keep('zu_mlist', null); toast('지웠어요'); render(); } catch (e) { toast('못 지웠어요'); }
         };
     }
-
     // ---- 계정 바꾸기 · 계정 만들기
     function accSheet() {
         var l = myAccs(), c = cur();
