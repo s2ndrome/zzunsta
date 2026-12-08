@@ -638,7 +638,9 @@ def run_char(c, worlds):
             if len(th) >= 4 and all(d.get('bot') for d in th[-4:]):
                 continue                            # 캐릭터끼리 끝없이 주고받는 것 막기 (사람이 끼면 다시)
             uk = ('spont:' if is_char(them) else 'reply:' + other + ':') + me   # 캐릭터끼리 디엠은 작은 하루 한도
-            if not rpc('zu_use', {'o': o, 'k': uk}):
+            if other in own:
+                uk = ''                             # 주인 디엠엔 하루 한도 없이
+            elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
             hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
             if 'got' not in mems:
@@ -671,8 +673,8 @@ def run_char(c, worlds):
                 if t:
                     acts.append({'t': 'dm', 'ckey': ck, 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
             if len(acts) > n0:
-                acts[n0]['_u'] = [uk]                    # 말풍선 여러 개여도 한 번만
-            else:
+                acts[n0]['_u'] = [uk] if uk else []     # 말풍선 여러 개여도 한 번만
+            elif uk:
                 unuse(o, uk)
             if not r:
                 err('디엠 답 못 읽음')
@@ -780,16 +782,21 @@ def run_char(c, worlds):
         lp, cp = (1.0, SPONT_P) if bp is None else (0.3 + 0.7 * bp / 100, min(0.6, SPONT_P * bp / 50))   # 친분도 ↑ → 마음 · 댓글 자주
         if not any(l.get('account') == me for l in p.get('likes') or []) and random.random() < lp:
             acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
-        if p['id'] not in went and may_talk(c, st, p.get('account')) and c.get('auto_reply', True) and nc < MAX_FRIEND_CMTS and random.random() < cp and time.time() < DEADLINE and rpc('zu_use', {'o': o, 'k': 'spont:' + me}):
-            nc += 1
+        ownp = p.get('account') in own             # 주인 게시물: 꼭 댓글 (한도 · 개수 없이)
+        if ownp and not any(l.get('account') == me for l in p.get('likes') or []) and not any(a.get('t') == 'like' and a.get('post') == p['id'] for a in acts):
+            acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
+        if ownp and any(x.get('account') == me for x in p.get('comments') or []):
+            continue
+        if p['id'] not in went and c.get('auto_reply', True) and time.time() < DEADLINE and (ownp or (may_talk(c, st, p.get('account')) and nc < MAX_FRIEND_CMTS and random.random() < cp and rpc('zu_use', {'o': o, 'k': 'spont:' + me}))):
+            nc += 0 if ownp else 1
             a = who(st, p.get('account'))
             q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
                  '# 할 일\n이 게시물에 짧은 댓글 하나.\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
             if t:
-                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': ['spont:' + me]})
-            else:
+                acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [] if ownp else ['spont:' + me]})
+            elif not ownp:
                 unuse(o, 'spont:' + me)
 
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
