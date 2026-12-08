@@ -40,14 +40,23 @@ jobs:
               for d in out: lo[d['to_acc']] = max(lo.get(d['to_acc'], ''), d['created_at'])
               for d in inn: li[d['from_acc']] = max(li.get(d['from_acc'], ''), d['created_at'])
               wait = [x for x, t in li.items() if t > lo.get(x, '') and (now - T(t)).total_seconds() > 300]
+              if wait:
+                  import re
+                  wk = [y['ckey'] for y in get('accounts?select=ckey&id=in.(' + ','.join(wait) + ')')]
+                  print(f"   답 기다리는 디엠: 캐릭터 {sum(1 for k in wk if not re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or '')))}명 · 사람 {sum(1 for k in wk if re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or '')))}명 · 마지막 받은 것 {h(min(li[x] for x in wait))}")
               # 내 게시물(3일)의 남 댓글 중 답글 없는 것 (5분 넘게)
               mp = [p['id'] for p in get(f"posts?select=id&account=eq.{aid}&created_at=gt.{(now - dt.timedelta(days=3)).isoformat().replace('+', '%2B')}")]
               nore = 0; ncm = 0
               if mp:
-                  allc = get(f"comments?select=id,account,reply_to,created_at&post=in.({','.join(mp)})")
+                  allc = get(f"comments?select=id,account,reply_to,created_at,post&post=in.({','.join(mp)})")
                   mine = {x['reply_to'] for x in allc if x['account'] == aid}
                   oth = [x for x in allc if x['account'] != aid and (now - T(x['created_at'])).total_seconds() > 300]
-                  ncm = len(oth); nore = sum(1 for x in oth if x['id'] not in mine)
+                  ncm = len(oth); nl = [x for x in oth if x['id'] not in mine]; nore = len(nl)
+                  if nl:
+                      ak = {y['id']: y['ckey'] for y in get('accounts?select=id,ckey&id=in.(' + ','.join({x['account'] for x in nl}) + ')')}
+                      import re
+                      isch = lambda k: bool(re.sub(r'^[^-]+-', '', k or '')) and not re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', k or ''))
+                      print(f"   답글 없는 댓글: 캐릭터가 단 것 {sum(1 for x in nl if isch(ak.get(x['account'])))}개 · 사람이 단 것 {sum(1 for x in nl if not isch(ak.get(x['account'])))}개 · 다른 댓글에 단 답글인 것 {sum(1 for x in nl if x['reply_to'])}개 · 가장 오래된 것 {h(min(x['created_at'] for x in nl))}")
               print(f"키 캐릭터 {i} (주인 {on[a['owner']]} · {'첫' if a['ckey'] == 'zu-ai' else '추가'} 캐릭터) 자동 게시 {c.get('auto_post')} 답하기 {c.get('auto_reply')} 사진 {c.get('auto_img')}")
               print(f"   24시간: 게시물 {len(ps)} (사진 {sum(1 for p in ps if p.get('photo'))}) · 댓글 {len(cms)} · 보낸 디엠 {len(out)} · 받은 디엠 {len(inn)} ({len(li)}명) · 마지막 게시물 {h(c.get('last_post'))}")
               print(f"   답 기다리는 디엠 상대 {len(wait)}명 · 내 게시물(3일)의 남 댓글 {ncm}개 중 답글 없는 것 {nore}개")
