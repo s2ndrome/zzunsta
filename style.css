@@ -302,3 +302,30 @@ button.row { width: 100%; text-align: left; }
 /* 디엠: 메시지는 입력칸 바로 위에 붙게 (적으면 아래로 모임), 여백 줄임 */
 .dmt { box-sizing: border-box; padding-bottom: 68px; justify-content: flex-end;
   min-height: calc(100vh - 46px - var(--safe-t) - 56px - var(--safe-b)); min-height: calc(100dvh - 46px - var(--safe-t) - 56px - var(--safe-b)); }
+
+/* 글자 크기: t 피드와 똑같이 */
+html, body { font-size: 13px; }
+#top .tt, .tt-b { font-size: 14px; }
+.logo { font-size: 20px; }
+.story > span:last-child { font-size: 11px; }
+.ph { font-size: 13px; } .ph small { font-size: 11px; }
+.pa .n { font-size: 12.5px; }
+.pm.txt p { font-size: 17px; }
+.cap, .cprev, .more-c { font-size: 13px; }
+.when { font-size: 10.5px; }
+.cb p { font-size: 13px; } .cw, .cw button { font-size: 12px; }
+.rp-h b { font-size: 12px; } .rp-h small { font-size: 12px; } .rp p { font-size: 13px; }
+.pr-st > * { font-size: 12px; } .pr-st b { font-size: 15px; }
+.pr-info, .pr-info > b, .pr-info .cat, .pr-info a { font-size: 13px; }
+.pr-btn .pill { font-size: 13px; } .pr-btn .pill:disabled { font-size: 12px; }
+.empty b { font-size: 16px; } .empty small { font-size: 12.5px; }
+.dm-who b { font-size: 15px; } .dm-who small { font-size: 12px; }
+.li b { font-size: 14px; } .li small { font-size: 13px; }
+.dm-hi b { font-size: 18px; } .dm-hi small { font-size: 13px; }
+.bub p { font-size: 15px; line-height: 1.38; }
+.cin input, .dbar input, .sbar input, .in, .fld input, .fld textarea, #nTx { font-size: 16px; }
+.send { font-size: 15px; }
+.sheet-card header b { font-size: 15px; }
+.ev p { font-size: 13px; } .ev .w { font-size: 12px; }
+.grp-h { font-size: 13px; }
+.row b { font-size: 14px; } .row small { font-size: 12px; }
