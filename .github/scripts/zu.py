@@ -485,6 +485,48 @@ def prof_block(handle, profs):
     return out
 
 
+KST = dt.timezone(dt.timedelta(hours=9))
+WDAY = '월화수목금토일'
+
+
+def kst(t=None):
+    return (t or now()).astimezone(KST)
+
+
+def part_of_day(h):
+    return ('새벽' if h < 5 else '이른 아침' if h < 8 else '아침' if h < 11 else '점심 무렵' if h < 14 else '오후' if h < 17 else
+            '저녁' if h < 20 else '밤' if h < 23 else '늦은 밤')
+
+
+def when_str(v):
+    """서버 시각 → '12/08(화) 01:20' (한국 시간)"""
+    try:
+        t = kst(ts(v))
+        return f"{t.month}/{t.day}({WDAY[t.weekday()]}) {t.strftime('%H:%M')}"
+    except Exception:
+        return ''
+
+
+def ago(v):
+    """얼마 전인지 (분 · 시간 · 일)"""
+    try:
+        m = (now() - ts(v)).total_seconds() / 60
+    except Exception:
+        return ''
+    return '방금' if m < 2 else f'{int(m)}분 전' if m < 60 else f'{int(m // 60)}시간 전' if m < 1440 else f'{int(m // 1440)}일 전'
+
+
+def time_block():
+    t = kst()
+    season = '겨울' if t.month in (12, 1, 2) else '봄' if t.month in (3, 4, 5) else '여름' if t.month in (6, 7, 8) else '가을'
+    return (f"\n# 지금 시각 (한국 시간 · 시간 고증 가장 중요)\n{t.year}년 {t.month}월 {t.day}일 ({WDAY[t.weekday()]}요일{', 주말' if t.weekday() >= 5 else ''}) "
+            f"{t.strftime('%H:%M')} · {part_of_day(t.hour)} · {season}\n"
+            '- 글 · 댓글 · 디엠 모두 지금 시각 · 요일 · 계절에 맞게. 새벽 · 밤에 "좋은 아침", 낮에 "잘 자", 평일 낮에 늦잠 얘기처럼 시간이 안 맞는 말 금지.\n'
+            '- 지금 하는 일도 시각에 맞게 (새벽엔 잠 못 듦 · 야식 · 밤샘, 아침엔 출근 · 등교 · 아침밥, 점심엔 점심, 밤엔 씻고 쉬기 등). 계절 · 날씨 느낌도 맞게.\n'
+            '- 대화 기록의 [시각] 을 보고 시간이 얼마나 흘렀는지 알아채. 몇 시간 · 며칠 만의 답이면 그만큼 지난 걸로 (방금 얘기하던 것처럼 이어 붙이지 마).\n'
+            '- 시각 표시 자체([12/08 01:20] 같은 것)는 글에 쓰지 마.')
+
+
 def system_for(c, world, rels='', profs=None):
     lang = c.get('lang') or 'ko'
     rule = ''
@@ -508,7 +550,7 @@ def system_for(c, world, rels='', profs=None):
         w += prof_block(c.get('handle'), profs)
     return (f"너는 인스타그램 같은 SNS 'zzunsta' 를 쓰는 캐릭터 '{c.get('name') or c.get('handle')}' (@{c.get('handle')}) 야.\n"
             f"# 캐릭터\n{(c.get('persona') or '').strip()[:4000] or '평범하고 다정한 사람'}\n"
-            f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{lk}{w}{rule}\n"
+            f"{('# 소개글: ' + c['bio']) if c.get('bio') else ''}{lk}{w}{rule}{time_block()}\n"
             "# 규칙\n- 진짜 사람처럼 짧고 자연스럽게. AI 라고 하지 마.\n- 이모지는 쓰지 마.\n- 지시한 JSON 하나만 출력해.")
 
 
@@ -642,7 +684,7 @@ def run_char(c, worlds):
                 uk = ''                             # 주인 디엠엔 하루 한도 없이
             elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
-            hist = '\n'.join(('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
+            hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
             if 'got' not in mems:
                 try:
                     mems.update(rpc('zu_dm_mem_get', {'a': me}) or {})
@@ -711,7 +753,7 @@ def run_char(c, worlds):
                 uk = ''                             # 주인이 단 댓글엔 한도 없이 계속 답글
             elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
-            q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글\n{label(a)}: {cm.get('text')}\n\n"
+            q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글 ({ago(cm.get('at'))})\n{label(a)}: {cm.get('text')}\n\n"
                  '# 할 일\n이 댓글에 짧은 답글 하나.\n출력: {"text": "답글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
@@ -752,7 +794,7 @@ def run_char(c, worlds):
             break
         pa = who(st, p.get('account'))
         thread = '\n'.join(label(who(st, x.get('account'))) + ': ' + (x.get('text') or '') for x in (p.get('comments') or [])[-8:])
-        q = (f"# {label(pa)} 의 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n" +
+        q = (f"# {label(pa)} 의 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n" +
              (f"# 댓글들 (오래된 것부터)\n{thread}\n\n" if thread else '') +
              (f"# {'너에게 단 댓글 (주인)' if mine_u else '너를 태그한 댓글'}\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n이 댓글에 짧은 답글 하나." if cm else
               '# 할 일\n이 게시물 글에 네가 태그됐어. 게시물에 짧은 댓글 하나.') +
@@ -790,7 +832,7 @@ def run_char(c, worlds):
         if p['id'] not in went and c.get('auto_reply', True) and time.time() < DEADLINE and (ownp or (may_talk(c, st, p.get('account')) and nc < MAX_FRIEND_CMTS and random.random() < cp and rpc('zu_use', {'o': o, 'k': 'spont:' + me}))):
             nc += 0 if ownp else 1
             a = who(st, p.get('account'))
-            q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
+            q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
                  '# 할 일\n이 게시물에 짧은 댓글 하나.\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
             r = parse(gemini(sysp, q))
             t = str((r or {}).get('text') or '').strip()[:1000]
@@ -806,7 +848,7 @@ def run_char(c, worlds):
         q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
              (f"# 주인이 부탁한 게시물 (이 내용으로, 캐릭터답게)\n{note}\n\n" if note else
               f"# 이번 사진 종류 (사진을 올린다면 꼭 이렇게)\n{shot[1]}. 지금 상황에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n") +
-             '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게.\n'
+             '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게. 글 · 사진 장면 모두 지금 시각 · 계절에 맞게 (밤이면 어두운 하늘 · 조명, 겨울이면 겨울 옷 · 풍경).\n'
              '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
         r = parse(gemini(sysp, q))
         t = str((r or {}).get('text') or '').strip()[:2200]
@@ -844,7 +886,8 @@ def run_char(c, worlds):
         AUTO_AT[c['account']] = time.time()
         last = ts(c['last_post']) if c.get('last_post') else None
         hours = 99 if last is None else (now() - last).total_seconds() / 3600
-        if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) and rpc('zu_use', {'o': o, 'k': 'post'}):
+        night = 0.12 if 2 <= kst().hour < 7 else 1.0     # 새벽엔 사람처럼 드물게 (가끔 잠 못 드는 글 정도)
+        if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) * night and rpc('zu_use', {'o': o, 'k': 'post'}):
             try:
                 post = make_post()
             except Exception as e:
