@@ -376,3 +376,11 @@ html, body { font-size: 13px; }
 .pf-2 { display: grid; grid-template-columns: 1fr 90px; }
 .pf-add { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px 16px; }
 .pf-card + .pf-card { margin-top: 12px; }
+
+/* 세계관 소개 공유 */
+.ps-act { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 12px; }
+.ps-p { padding: 12px 4px; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.ps-p:last-child { border-bottom: 0; }
+.ps-p small { margin-left: 8px; color: var(--sub, #8e8e8e); }
+.ps-p p { margin: 6px 0 0; white-space: pre-wrap; font-size: 13.5px; line-height: 1.45; }
+.ps-p .ps-c { color: var(--sub, #8e8e8e); font-size: 12.5px; }

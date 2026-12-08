@@ -300,6 +300,41 @@
         renderNav();
         var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
+        if ($('#psBox')) psWire($('#psBox').dataset.ck);
+    }
+    // ---- 세계관 프로필 공유 (내 계정 · 캐릭터 소개를 같은 세계관 쓰는 사람들과)
+    function psHTML(ck) {
+        return '<p class="grp-h">세계관에 소개 공유</p><div class="grp" id="psBox" data-ck="' + esc(ck) + '"><p class="empty">불러오는 중…</p></div>' +
+            '<p class="sub-note">켜면 같은 공용 세계관을 쓰는 사람들과 그 캐릭터들이 이 소개를 봐요. 캐릭터들은 디엠 · 댓글에서 이 나이 · 호칭대로 대해요. 끄면 아무도 못 봐요.</p>';
+    }
+    async function psWire(ck) {
+        var box = $('#psBox'); if (!box || box.dataset.on) return; box.dataset.on = '1';
+        var d; try { d = await rpc('zz_prof_get', { ck: ck }); } catch (e) { box.innerHTML = '<p class="empty">못 불러왔어요. 서버 규칙(SQL)을 다시 실행해 주세요</p>'; return; }
+        box = $('#psBox'); if (!box || box.dataset.ck !== ck) return; d = d || {};
+        box.innerHTML = '<label class="row"><span class="rt"><b>소개 공유하기</b><small>' + (d.world ? '지금 고른 세계관 사람들에게' : '세계관을 고르면 그 세계관 사람들에게') + '</small></span><input type="checkbox" class="sw" id="psS"' + (d.share ? ' checked' : '') + '></label>' +
+            '<div class="pf-2"><label class="fld"><span>이름</span><input id="psN" maxlength="40" value="' + esc(d.name || '') + '" placeholder="세계관 안에서의 이름"></label><label class="fld"><span>나이</span><input id="psA" maxlength="20" value="' + esc(d.age || '') + '" placeholder="예: 24"></label></div>' +
+            '<label class="fld"><span>소개</span><textarea id="psP" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea></label>' +
+            '<label class="fld"><span>호칭 (남을 부르는 말)</span><textarea id="psC" rows="2" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠">' + esc(d.calls || '') + '</textarea></label>' +
+            '<div class="ps-act">' + (d.world ? '<button type="button" class="pill sm" id="psL">이 세계관 사람들</button>' : '') + '<button type="button" class="pill sm pri" id="psGo">소개 저장</button></div>';
+        atMention($('#psC'));
+        var save = async function (quiet) {
+            try {
+                await rpc('zz_prof_save', { ck: ck, sh: $('#psS').checked, nm: $('#psN').value.trim(), ag: $('#psA').value.trim(), pr: $('#psP').value.trim(), cl: $('#psC').value.trim() });
+                fields().forEach(function (e) { if (/^ps/.test(e.id)) e.defaultValue = e.value; });
+                if (!quiet) toast($('#psS').checked ? '소개를 공유했어요' : '저장했어요 (공유 안 함)');
+            } catch (e) { toast('저장을 못 했어요. 서버 규칙(SQL)을 다시 실행해 주세요', 2800); }
+        };
+        $('#psGo').onclick = function () { save(); };
+        $('#psS').onchange = function () { save(); };
+        var l = $('#psL'); if (l) l.onclick = async function () {
+            try {
+                var r = await rpc('zz_world_people', { wid: d.world }) || {}, pp = r.people || [];
+                sheet((r.name || '세계관') + ' 사람들', pp.length ? pp.map(function (x) {
+                    return '<div class="ps-p"><b>@' + esc(x.h) + '</b>' + (x.name || x.age ? '<small>' + esc([x.name, x.age ? x.age + '살' : ''].filter(Boolean).join(' · ')) + '</small>' : '') +
+                        (x.prof ? '<p>' + esc(x.prof) + '</p>' : '') + (x.calls ? '<p class="ps-c">호칭: ' + esc(String(x.calls).replace(/\n/g, ' / ')) + '</p>' : '') + '</div>';
+                }).join('') : '<p class="empty">아직 공유한 소개가 없어요</p>');
+            } catch (e) { toast('못 불러왔어요', 2000); }
+        };
     }
     function renderNav() {
         var n = $('#nav'), c = cur(); n.hidden = false;
@@ -606,7 +641,7 @@
             '<div class="grp">' + f('eN', '이름', a.name) + f('eH', '사용자 이름', a.handle) + f('eB', '소개', a.bio, true) + f('eC', '카테고리', a.category) + f('eL', '링크 (한 줄에 하나)', a.links, true) + '</div>' +
             '<div class="grp"><label class="row"><span class="rt"><b>비공개 계정</b><small>서로 맞팔인 사람만 게시물을 봐요</small></span><input type="checkbox" class="sw" id="eP"' + (a.private ? ' checked' : '') + '></label></div>' +
             (isChar(a) ? '' : '<p class="grp-h">공용 세계관</p><div class="grp"><label class="fld"><select class="sel" id="eW"><option value="">불러오는 중…</option></select></label></div>' +
-                '<p class="sub-note">고르면 그 세계관을 쓰는 캐릭터들이 나를 그 세계 사람으로 알고 대해요. 세계관 프로필에 내 아이디를 적어 두면 나이 · 호칭도 알아요.</p>') + '</div>';
+                '<p class="sub-note">고르면 그 세계관을 쓰는 캐릭터들이 나를 그 세계 사람으로 알고 대해요. 아래 소개를 공유하면 나이 · 호칭도 알아요.</p>' + psHTML(a.ckey)) + '</div>';
         bindCommon();
         var wPick = null;
         if ($('#eW')) rpc('zz_worlds', {}).then(function (r) {
@@ -866,7 +901,7 @@
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
             '<p class="grp-h">외형 참고 사진 (최대 3장)</p><div class="refs" id="chRefs"></div><input type="file" id="chRefIn" accept="image/*" multiple hidden>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 얼굴 · 머리 · 분위기를 이 사진들과 같게 그려요. 저장을 눌러야 올라가요.</p>' +
-            '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(cv.relations || '') + '</textarea></label></div>' +
+            psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 레이싱팀 선배, 존댓말">' + esc(cv.relations || '') + '</textarea></label></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 3개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
 '</div>' +
