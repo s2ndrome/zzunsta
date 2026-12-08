@@ -64,6 +64,7 @@
         swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
         face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+        add: '<path d="M12 5v14M5 12h14"/>',
         help: '<path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.1M12 17.6h.01"/>',
         img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m4 17.5 5-4.5 3.5 3 3-2.5 4.5 4"/>'
     };
@@ -294,7 +295,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
@@ -916,14 +917,26 @@
             '키는 서버에만 저장되고 화면에도 다시 안 보여요. 키를 채팅 · 제보 · 글에 붙여 넣지 마세요.']],
         ['문제가 생기면', [
             '설정 → <b>오류 · 버그 제보</b>로 어디서 무엇을 했는지 적어 보내 주세요. 관리자에게 바로 알림이 가요.',
-            '캐릭터가 한동안 조용하면 하루 한도를 다 썼을 수 있어요. 캐릭터 설정 맨 아래 <b>오늘 쓴 양</b>을 확인해 보세요.',
-            '"서버 규칙이 옛날 버전" 안내가 뜨면 관리자가 SQL을 다시 실행해야 해요.']]
+            '캐릭터가 한동안 조용하면 하루 한도를 다 썼을 수 있어요. 캐릭터 설정 맨 아래 <b>오늘 쓴 양</b>을 확인해 보세요.']]
     ];
-    function guideSheet() {
-        sheet('사용 가이드', '<div class="page guide">' + GUIDE.map(function (g, i) {
-            return '<details class="gd"' + (i === 0 ? ' open' : '') + '><summary>' + g[0] + '<span class="chev">' + ic('down') + '</span></summary><ul>' +
-                g[1].map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></details>';
-        }).join('') + '</div>');
+    function guideSheet() { go({ p: 'guide' }); }
+    function renderGuide(m) {
+        top('', hb('back', 'data-back="1"', '뒤로'));
+        m.innerHTML = '<div class="gdp"><div class="gdp-hero"><span class="gdp-tag"><i>' + String(GUIDE.length).padStart(2, '0') + '</i><b></b>GUIDE</span>' +
+            '<h1>사용 가이드</h1><p>zzunsta 를 어떻게 쓰는지 한눈에 볼 수 있어요</p></div><div class="gdp-list">' +
+            GUIDE.map(function (g, i) {
+                return '<section class="gq' + (i === 0 ? ' open' : '') + '"><button type="button" class="gq-h" aria-expanded="' + (i === 0) + '"><span class="gq-n">' + (i + 1) + '</span><b class="gq-t">' + g[0] + '</b><span class="gq-b">' + ic('add') + '</span></button>' +
+                    '<div class="gq-a"><div>' + g[1].map(function (t) { return '<p>' + t + '</p>'; }).join('') + '</div></div></section>';
+            }).join('') + '</div><div class="gdp-foot"><p>더 궁금한 게 있나요?</p><button type="button" id="gdRep">오류 · 버그 제보<span>' + ic('chev') + '</span></button></div></div>';
+        bindCommon();
+        $$('.gq-h', m).forEach(function (h) {
+            h.onclick = function () {
+                var sec = h.parentNode, was = sec.classList.contains('open');
+                $$('.gq', m).forEach(function (x) { x.classList.remove('open'); $('.gq-h', x).setAttribute('aria-expanded', 'false'); });
+                if (!was) { sec.classList.add('open'); h.setAttribute('aria-expanded', 'true'); }
+            };
+        });
+        $('#gdRep').onclick = reportSheet;
     }
 
     // ---- 오류 · 버그 제보 (서버에 남고, 관리자에게 알림이 감)
