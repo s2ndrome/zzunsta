@@ -323,7 +323,7 @@ html, body { font-size: 13px; }
 .li b { font-size: 14px; } .li small { font-size: 13px; }
 .dm-hi b { font-size: 18px; } .dm-hi small { font-size: 13px; }
 .bub p { font-size: 15px; line-height: 1.38; }
-.cin input, .dbar input, .sbar input, .in, .fld input, .fld textarea, #nTx { font-size: 16px; }
+.cin input, .dbar input, .sbar input, .in, .fld input, .fld textarea, #nTx, .ask textarea { font-size: 13px; }
 .send { font-size: 15px; }
 .sheet-card header b { font-size: 15px; }
 .ev p { font-size: 13px; } .ev .w { font-size: 12px; }
