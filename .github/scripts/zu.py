@@ -77,6 +77,7 @@ def img_models():
 
 
 BADK = {}                                           # 안 되는 키 → 이 시각까지 쉼 (10분 뒤 다시 해 봄. 한 번 막혔다고 몇 시간 쉬지 않게)
+BADM = {}                                           # (키, 모델) → 이 시각까지 쉼: 그 키로 그 모델만 권한 없을 때 (다른 모델 · 글 · 댓글은 계속)
 TOKEXP = {}                                         # 버텍스 토큰 → 끝나는 시각 (구글이 알려 준 expires_in)
 
 
@@ -295,6 +296,8 @@ def gemini(system, prompt):
         return ''
     for model in models():
         for k in keys():
+            if BADM.get((k, model), 0) > time.time():
+                continue
             req = gapi(k, model, body)
             try:
                 with gopen(req, 120) as r:
@@ -312,10 +315,15 @@ def gemini(system, prompt):
                     TOKEXP[k[2]] = 0              # 버텍스 토큰이 끝남 → 다음에 새로 받음
                     err(f'{klabel(k)} 토큰 새로 받음')
                     continue
-                if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
+                if 'API_KEY' in why_ or (e.code == 401 and not isinstance(k, tuple)):
                     if BADK.get(k, 0) < time.time():
                         err(f'{klabel(k)} 안 됨{why_}')
-                    BADK[k] = time.time() + 600   # 이 키는 10분 쉬고 다음 키로
+                    BADK[k] = time.time() + 600   # 키 자체가 안 됨 → 이 키는 10분 쉬고 다음 키로
+                    continue
+                if e.code in (401, 403) or 'PERMISSION' in why_:
+                    if BADM.get((k, model), 0) < time.time():
+                        err(f'{klabel(k)} 이 모델 권한 없음{why_}')
+                    BADM[(k, model)] = time.time() + 600   # 이 키로 이 모델만 10분 쉼 (다른 모델 · 다른 일은 그대로)
                     continue
                 err(f'HTTP {e.code}{why_}')
                 if e.code in (400, 404):
@@ -364,6 +372,8 @@ def gemini_img(desc, look='', person=True, refs=(), raw=False, ratio='1:1'):
         return ''
     for model in img_models():
         for k in keys():
+            if BADM.get((k, model), 0) > time.time():
+                continue
             req = gapi(k, model, body)
             try:
                 with gopen(req, 180) as r:
@@ -381,10 +391,15 @@ def gemini_img(desc, look='', person=True, refs=(), raw=False, ratio='1:1'):
                     TOKEXP[k[2]] = 0              # 버텍스 토큰이 끝남 → 다음에 새로 받음
                     err(f'{klabel(k)} 토큰 새로 받음')
                     continue
-                if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
+                if 'API_KEY' in why_ or (e.code == 401 and not isinstance(k, tuple)):
                     if BADK.get(k, 0) < time.time():
                         err(f'{klabel(k)} 안 됨{why_}')
-                    BADK[k] = time.time() + 600   # 이 키는 10분 쉬고 다음 키로
+                    BADK[k] = time.time() + 600   # 키 자체가 안 됨 → 이 키는 10분 쉬고 다음 키로
+                    continue
+                if e.code in (401, 403) or 'PERMISSION' in why_:
+                    if BADM.get((k, model), 0) < time.time():
+                        err(f'{klabel(k)} 이 모델 권한 없음{why_}')
+                    BADM[(k, model)] = time.time() + 600   # 이 키로 이 모델만 10분 쉼 (다른 모델 · 다른 일은 그대로)
                     continue
                 err(f'그림 HTTP {e.code}{why_}')
                 if e.code in (400, 404):
