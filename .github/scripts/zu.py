@@ -76,7 +76,8 @@ def img_models():
     return USE['img'] or IMG_MODELS
 
 
-BADK = set()
+BADK = {}                                           # 안 되는 키 → 이 시각까지 쉼 (10분 뒤 다시 해 봄. 한 번 막혔다고 몇 시간 쉬지 않게)
+TOKEXP = {}                                         # 버텍스 토큰 → 끝나는 시각 (구글이 알려 준 expires_in)
 
 
 def klabel(k):
@@ -92,7 +93,7 @@ def klabel(k):
 
 
 def keys():
-    return [k for k in all_keys() if k not in BADK]
+    return [k for k in all_keys() if BADK.get(k, 0) < time.time()]
 
 
 VTX = {}
@@ -100,8 +101,11 @@ VTX = {}
 
 def vertex_cred():
     """서비스 계정 JSON (VERTEX_JSON, 또는 GEMINI_API_KEY 칸에 JSON 을 넣었으면 그것) → ('vertex', 프로젝트, 1시간 토큰). t · cotalk 과 같은 방식"""
-    if 'c' in VTX:
-        return VTX['c']
+    c = VTX.get('c')
+    if c and fresh(c):
+        return c
+    if not c and time.time() - VTX.get('fail', 0) < 120:
+        return None                                 # 방금 못 받았으면 2분 뒤 다시
     VTX['c'] = None
     raw = (os.environ.get('VERTEX_JSON') or '').strip()
     if not raw:
@@ -109,9 +113,14 @@ def vertex_cred():
     if not raw:
         return None
     VTX['c'] = sa_cred(raw, '버텍스 JSON')
-    if VTX['c']:
-        VTX['t'] = time.time()
+    if not VTX['c']:
+        VTX['fail'] = time.time()
     return VTX['c']
+
+
+def fresh(c):
+    """버텍스 토큰이 아직 3분 넘게 남았는지"""
+    return bool(c) and TOKEXP.get(c[2], 0) - time.time() > 180
 
 
 OWNV = {}
@@ -121,10 +130,10 @@ def owner_cred(raw):
     """주인이 올린 서비스 계정 JSON → 버텍스 토큰 (45분 동안 다시 씀)"""
     h = hashlib.sha256(raw.encode()).hexdigest()
     c = OWNV.get(h)
-    if c and time.time() - c[1] < 45 * 60:
-        return c[0]
+    if c and fresh(c):
+        return c
     v = sa_cred(raw, '내 JSON')
-    OWNV[h] = (v, time.time()) if v else None
+    OWNV[h] = v
     return v
 
 
@@ -146,7 +155,9 @@ def sa_cred(raw, label):
                                      data=urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
                                                                   'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
         with urllib.request.urlopen(req, timeout=30) as r:
-            return ('vertex', sa['project_id'], json.load(r)['access_token'])
+            j = json.load(r)
+        TOKEXP[j['access_token']] = time.time() + int(j.get('expires_in') or 3600)
+        return ('vertex', sa['project_id'], j['access_token'])
     except urllib.error.HTTPError as e:
         err(f'{label} 접속 못 함 HTTP {e.code}{gerr(e)}')
     except Exception as e:
@@ -190,8 +201,6 @@ def key_mode(k):
 def all_keys():
     if USE['keys'] is not None:
         return USE['keys']
-    if 'all' in VTX:
-        return VTX['all']
     out = []
     for k in ['GEMINI_API_KEY'] + [f'GEMINI_API_KEY_{i}' for i in range(2, 10)]:
         if (os.environ.get(k) or '').strip().startswith('{'):
@@ -202,12 +211,11 @@ def all_keys():
             if re.fullmatch(r'[A-Za-z0-9._-]{20,300}', v) and v not in out:
                 out.append(v)
     g = [v for v in out if re.fullmatch(r'AIza[A-Za-z0-9_-]{35}', v) or re.fullmatch(r'AQ\.[A-Za-z0-9._-]{20,300}', v)]   # 구글 키 모양(AIza… · 새 모양 AQ.…)이 있으면 그것만
-    v = vertex_cred()
+    v = vertex_cred()                               # 토큰이 끝나 가면 알아서 새로 받음
     # 공용은 버텍스만 씀 (AI Studio 공용 키는 안 씀). 개인 키는 위에서 따로
-    VTX['all'] = [v] if v else []
     if not v:
         err('버텍스 JSON 없음 · 공용 키(AI Studio)는 안 씀')
-    return VTX['all']
+    return [v] if v else []
 
 
 def key_shapes():
@@ -300,10 +308,14 @@ def gemini(system, prompt):
                 break
             except urllib.error.HTTPError as e:
                 why_ = gerr(e)
+                if isinstance(k, tuple) and (e.code == 401 or 'EXPIRED' in why_ or 'UNAUTHENTICATED' in why_):
+                    TOKEXP[k[2]] = 0              # 버텍스 토큰이 끝남 → 다음에 새로 받음
+                    err(f'{klabel(k)} 토큰 새로 받음')
+                    continue
                 if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
-                    if k not in BADK:
+                    if BADK.get(k, 0) < time.time():
                         err(f'{klabel(k)} 안 됨{why_}')
-                    BADK.add(k)                   # 이 키는 이번 실행에서 빼고 다음 키로
+                    BADK[k] = time.time() + 600   # 이 키는 10분 쉬고 다음 키로
                     continue
                 err(f'HTTP {e.code}{why_}')
                 if e.code in (400, 404):
@@ -365,10 +377,14 @@ def gemini_img(desc, look='', person=True, refs=(), raw=False, ratio='1:1'):
                 break
             except urllib.error.HTTPError as e:
                 why_ = gerr(e)
+                if isinstance(k, tuple) and (e.code == 401 or 'EXPIRED' in why_ or 'UNAUTHENTICATED' in why_):
+                    TOKEXP[k[2]] = 0              # 버텍스 토큰이 끝남 → 다음에 새로 받음
+                    err(f'{klabel(k)} 토큰 새로 받음')
+                    continue
                 if e.code in (401, 403) or 'API_KEY' in why_ or 'PERMISSION' in why_:
-                    if k not in BADK:
+                    if BADK.get(k, 0) < time.time():
                         err(f'{klabel(k)} 안 됨{why_}')
-                    BADK.add(k)                   # 이 키는 이번 실행에서 빼고 다음 키로
+                    BADK[k] = time.time() + 600   # 이 키는 10분 쉬고 다음 키로
                     continue
                 err(f'그림 HTTP {e.code}{why_}')
                 if e.code in (400, 404):
@@ -397,7 +413,7 @@ def jpeg(raw):
 def parse(t):
     m = re.search(r'\{[\s\S]*\}', t or '')
     try:
-        d = json.loads(m.group(0)) if m else None
+        d = json.loads(m.group(0), strict=False) if m else None   # 글 안 줄바꿈도 받아 줌
         return d if isinstance(d, dict) else None
     except Exception:
         return None
@@ -886,6 +902,7 @@ def main(quiet=False):
     if not SB_KEY:
         print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
         return
+    USE.update(keys=None, models=None, img=None, owner=None)   # 지난 바퀴 마지막 사람 키가 남아 있지 않게 (공용 키 확인은 공용으로)
     shared = bool(keys()) or bool(MOCK)
     ni = img_reqs(shared)                           # 사람이 기다리는 거라 먼저
     chars = rpc('zu_work_list') or []
@@ -932,10 +949,7 @@ if __name__ == '__main__':
                 print(time.strftime('%H:%M ') + f'계속 도는 중 ({rounds}바퀴)')
             DEADLINE = time.time() + 10 * 60
             ERR.clear()
-            # 버텍스 토큰은 1시간이면 끝남 → 45분마다(또는 못 받았으면 매 바퀴) 새로 받고, 막혀 둔 버텍스도 풀어 줌
-            if VTX.get('c') is None or time.time() - VTX.get('t', 0) > 45 * 60:
-                VTX.clear()
-                BADK.difference_update([k for k in BADK if isinstance(k, tuple)])
+            # 버텍스 토큰은 끝나기 3분 전에 알아서 새로 받음 (vertex_cred · owner_cred). 막힌 키도 10분 뒤 다시 해 봄
             try:
                 main(quiet=True)
             except Exception as e:
