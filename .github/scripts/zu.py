@@ -26,7 +26,7 @@ SB_URL = os.environ.get('SB_URL') or 'https://deduzyzoumbinwynwejz.supabase.co'
 SB_KEY = (os.environ.get('SB_SERVICE') or '').strip()
 MOCK = os.environ.get('ZU_MOCK')                       # 테스트용: AI 대신 정해진 답
 MODELS = [m.strip() for m in (os.environ.get('ZU_MODELS') or 'gemini-4-neon,gemini-3.8-flash').split(',') if m.strip()]
-IMG_MODELS = [m.strip() for m in (os.environ.get('ZU_IMG_MODELS') or 'gemini-3.1-flash-lite-image').split(',') if m.strip()]
+IMG_MODELS = [m.strip() for m in (os.environ.get('ZU_IMG_MODELS') or 'gemini-nano-banana-2.1,gemini-3.1-flash-image,gemini-3.1-flash-lite-image').split(',') if m.strip()]
 LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
          'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)', 'it': '이탈리아어(Italiano)'}
 MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 2
