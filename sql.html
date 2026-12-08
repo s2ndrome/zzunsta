@@ -13,7 +13,7 @@ textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px
 </style></head><body><div class="w">
 <h1>Supabase SQL</h1>
 <p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
-<p class="ver" id="ver">버전: 12월 08일 20:17 · 새 기능: 세계관 소속 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
+<p class="ver" id="ver">버전: 12월 08일 20:31 · 새 기능: 팔로우 수락 고침 (한 사람이 내 계정 여러 개에 요청했을 때) · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
 <button id="cp">SQL 전체 복사</button>
 <textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
 -- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
@@ -429,13 +429,17 @@ begin
           and (a-&gt;&gt;'ckey' is null or follower = acc);
         nid := (a-&gt;&gt;'to')::uuid;
       elsif t = 'accept' then          -- 요청 수락 = 서로 팔로우 (내 계정 → 상대 계정도 바로 ok)
-        tgt := (a-&gt;&gt;'from')::uuid;
-        update follows set status = 'ok' where follower = tgt and followee in (select id from accounts where owner = o) returning followee into acc;
+        tgt := (a-&gt;&gt;'from')::uuid;      -- 같은 사람이 내 계정 여러 개에 요청했으면: 'to' 가 있으면 그 계정만, 없으면 전부
+        with u as (update follows set status = 'ok' where follower = tgt and followee in (select id from accounts where owner = o)
+                     and (a-&gt;&gt;'to' is null or followee = (a-&gt;&gt;'to')::uuid) returning followee),
+             i as (insert into follows (follower, followee, status) select followee, tgt, 'ok' from u
+                     on conflict (follower, followee) do update set status = 'ok' returning follower)
+        select min(follower::text)::uuid into acc from i;
         if acc is null then raise exception 'no request'; end if;
-        insert into follows (follower, followee, status) values (acc, tgt, 'ok') on conflict (follower, followee) do update set status = 'ok';
         nid := tgt;
       elsif t = 'decline' then
-        delete from follows where follower = (a-&gt;&gt;'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending';
+        delete from follows where follower = (a-&gt;&gt;'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending'
+          and (a-&gt;&gt;'to' is null or followee = (a-&gt;&gt;'to')::uuid);
         nid := (a-&gt;&gt;'from')::uuid;
       elsif t = 'dm' then
         tgt := (a-&gt;&gt;'to')::uuid; tow := acc_owner(tgt);

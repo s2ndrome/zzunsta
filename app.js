@@ -1121,11 +1121,12 @@
             var a = acc[e.who] || {};
             var txt = e.t === 'req' ? '님이 @' + esc(handle(e.to)) + ' 에 팔로우를 요청했어요' : e.t === 'fol' ? '님이 @' + esc(handle(e.to)) + ' 를 팔로우해요' : '님이 댓글을 남겼어요: ' + esc(String(e.text).slice(0, 60));
             return '<div class="ev' + (e.at > seen ? ' unr' : '') + '"><button type="button" class="ev-av" data-prof="' + esc(e.who) + '">' + av(a, 'md') + '</button><p' + (e.pid ? ' data-open="' + esc(e.pid) + '"' : '') + '><b data-prof="' + esc(e.who) + '">' + esc(a.handle || '') + '</b>' + txt + ' <span class="w">' + when(e.at) + '</span></p>' +
-                (e.t === 'req' ? '<div class="ev-b"><button type="button" class="pill sm pri" data-ok="' + esc(e.who) + '">확인</button><button type="button" class="pill sm" data-no="' + esc(e.who) + '">삭제</button></div>' : '') + '</div>';
+                (e.t === 'req' ? '<div class="ev-b"><button type="button" class="pill sm pri" data-ok="' + esc(e.who) + '" data-to="' + esc(e.to || '') + '">확인</button><button type="button" class="pill sm" data-no="' + esc(e.who) + '" data-to="' + esc(e.to || '') + '">삭제</button></div>' : '') + '</div>';
         }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('heart') + '</span><b>아직 활동이 없어요</b></div>';
         bindCommon(); bindPosts(m);
-        $$('[data-ok]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; try { await act([{ t: 'accept', from: b.dataset.ok }]); toast('수락했어요. 서로 팔로우해요'); } catch (e) { toast('못 했어요'); } load(true); }; });
-        $$('[data-no]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; try { await act([{ t: 'decline', from: b.dataset.no }]); } catch (e) { toast('못 했어요'); } load(true); }; });
+        $$('[data-ok]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; var x = { t: 'accept', from: b.dataset.ok }; if (b.dataset.to) x.to = b.dataset.to;
+            try { await act([x]); toast('수락했어요. 서로 팔로우해요'); } catch (e) { toast(/more than one row/.test(String(e.message || '')) ? '같은 사람이 내 계정 여러 개에 요청해서 못 했어요. SQL 복사 페이지에서 새로 복사해 다시 Run 해 주세요' : '못 했어요', 3200); } load(true); }; });
+        $$('[data-no]', m).forEach(function (b) { b.onclick = async function () { b.disabled = true; var x = { t: 'decline', from: b.dataset.no }; if (b.dataset.to) x.to = b.dataset.to; try { await act([x]); } catch (e) { toast('못 했어요'); } load(true); }; });
     }
 
     // ---- 디엠
