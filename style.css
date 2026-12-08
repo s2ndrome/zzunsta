@@ -130,9 +130,10 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .post header { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 8px 12px; }
 .ph { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; text-align: left; }
 .ph small { display: block; color: var(--sub); font-weight: 400; font-size: 10.5px; }
-.pm { background: var(--soft); position: relative; overflow: hidden; }
-.pm img { width: 100%; display: block; aspect-ratio: 4 / 5; object-fit: cover; }
-.pm img:not([src]) { visibility: hidden; }
+.pm { background: var(--soft); position: relative; overflow: hidden; container-type: inline-size; }
+/* 사진은 올린 비율 그대로 (가로 · 정사각 · 세로). 아주 긴 세로 사진만 인스타처럼 4:5 까지 */
+.pm img { width: 100%; display: block; height: auto; max-height: 125cqw; object-fit: cover; }
+.pm img:not([src]) { visibility: hidden; aspect-ratio: 4 / 5; }
 .pm.txt { aspect-ratio: 4 / 5; display: grid; place-items: center; padding: 34px; background: linear-gradient(150deg, #ff9a8b, #ff6a88 50%, #ff99ac); color: #fff; }
 .pm.txt p { margin: 0; font-size: 15.5px; font-weight: 700; line-height: 1.45; text-align: center; white-space: pre-wrap; word-break: break-word; text-shadow: 0 1px 8px rgba(0,0,0,.12); }
 .pa { display: flex; align-items: center; padding: 4px 4px 0; }
@@ -165,6 +166,14 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .n-img { aspect-ratio: 1 / 1; border-radius: 12px; border: 1.5px dashed var(--line); background: var(--soft); display: grid; place-items: center; color: var(--sub); overflow: hidden; font-size: 12.5px; }
 .n-img .ic-s { width: 34px; height: 34px; margin: 0 auto 6px; stroke-width: 1.4; }
 .n-img img { width: 100%; height: 100%; object-fit: cover; }
+.n-img.has { aspect-ratio: auto; border-style: solid; container-type: inline-size; display: block; }
+.n-img.has img { height: auto; max-height: 125cqw; display: block; }
+.n-img small { font-size: 11px; opacity: .8; }
+.n-wait { border-style: solid; text-align: center; animation: nwait 1.6s ease-in-out infinite; }
+@keyframes nwait { 50% { opacity: .55; } }
+.n-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.n-tools .pill { display: inline-flex; align-items: center; gap: 5px; }
+.n-tools .ic-s { width: 15px; height: 15px; }
 #nTx { border: 0; border-bottom: .5px solid var(--line); padding: 8px 0; font-size: 14px; resize: none; background: none; outline: 0; min-height: 80px; }
 
 /* 프로필 */

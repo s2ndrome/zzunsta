@@ -329,12 +329,14 @@ def pick_shot(recent=()):
     return random.choices(pool, weights=[x[2] for x in pool])[0]
 
 
-def gemini_img(desc, look='', person=True, refs=()):
-    """사진 한 장 → JPEG base64 (실패하면 '')  look: 캐릭터 고정 외형 (사진에 캐릭터가 나오면 이 모습)"""
+def gemini_img(desc, look='', person=True, refs=(), raw=False, ratio='1:1'):
+    """사진 한 장 → JPEG base64 (실패하면 '')  look: 캐릭터 고정 외형 (사진에 캐릭터가 나오면 이 모습)  raw: 사람이 적은 그대로 (내 게시물 AI 사진)"""
     if MOCK:
         return os.environ.get('ZU_MOCK_IMG', '')
-    txt = 'A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc
-    if not person:
+    txt = ('An image for an Instagram post. No watermark. Make this: ' + desc) if raw else ('A realistic smartphone photo for an Instagram post. No text, no watermark. Scene: ' + desc)
+    if raw:
+        pass
+    elif not person:
         txt += '\nTaken with the rear camera. No people in the photo (at most a hand). Do not show the account owner.'
     elif look:
         txt += '\nIf the account owner (the poster) appears in the photo, they must look exactly like this every time: ' + look
@@ -344,7 +346,7 @@ def gemini_img(desc, look='', person=True, refs=()):
             '\nThe attached photo(s) show the account owner. If they appear, it must be clearly the same person: same face, hair and overall vibe '
             '(new pose, outfit and scene are fine). Do not copy the reference photos themselves.')}]
     body = {'contents': [{'role': 'user', 'parts': parts}],
-            'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '1:1'}}}
+            'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': ratio if ratio in ('1:1', '4:5', '3:4', '16:9', '9:16') else '1:1'}}}
     if not keys():
         err('쓸 수 있는 키 없음')
         return ''
@@ -832,12 +834,61 @@ def run_char(c, worlds):
     return len(acts)
 
 
+def use_for(c, shared):
+    """이 사람(c: owner · has_key · admin · model · img_model) 차례에 쓸 키 · 모델. 못 쓰면 False"""
+    USE.update(keys=None, models=None, img=None, owner=c['owner'])
+    if c.get('has_key'):                            # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
+        try:
+            k = rpc('zu_work_key', {'o': c['owner']})
+        except Exception:
+            k = ''
+        if not k and not MOCK:
+            err('내 키 못 읽음')
+            return False
+        if k and k.lstrip().startswith('{'):               # 버텍스 서비스 계정 JSON
+            k = owner_cred(k)
+            if not k:
+                return False
+        USE.update(keys=[k] if k else None, models=[c['model']] + MODELS if c.get('model') else None,
+                   img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
+    elif not shared:
+        err('공용 키 없음')
+        return False
+    elif c.get('admin'):                            # 관리자는 내 키 없이도 모든 모델 (공용 키 · 버텍스)
+        USE.update(models=[c['model']] + MODELS if c.get('model') else None,
+                   img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
+    return True
+
+
+def img_reqs(shared):
+    """새 게시물 AI 사진 부탁 (내 키 · 관리자): 그 사람 키로 그려서 서버에 넣어 둠. 그린 장 수"""
+    try:
+        reqs = rpc('zu_work_img_list') or []
+    except Exception:
+        err('사진 부탁 못 읽음')
+        return 0
+    n = 0
+    for q in reqs:
+        if time.time() > DEADLINE:
+            break
+        d = ''
+        if (q.get('has_key') or q.get('admin')) and use_for(dict(q, model=''), shared):
+            d = gemini_img(str(q.get('prompt') or ''), raw=True, ratio=str(q.get('ratio') or '1:1'))
+        try:
+            rpc('zu_work_img_done', {'rid': q['id'], 'd': d})
+            n += bool(d)
+        except Exception:
+            err('사진 부탁 못 씀')
+    return n
+
+
 def main(quiet=False):
     if not SB_KEY:
         print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
         return
-    chars = rpc('zu_work_list') or []
     shared = bool(keys()) or bool(MOCK)
+    ni = img_reqs(shared)                           # 사람이 기다리는 거라 먼저
+    chars = rpc('zu_work_list') or []
     worlds = rpc('zu_work_worlds') or {}
     WORLD_OF.clear()
     WORLD_OF.update({x['account']: x.get('world_id') for x in chars if x.get('world_id')})
@@ -856,27 +907,8 @@ def main(quiet=False):
             break
         if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
             continue
-        USE.update(keys=None, models=None, img=None, owner=c['owner'])
-        if c.get('has_key'):                        # 주인 키 → 그 키 · 고른 모델로 (공용 키는 안 씀)
-            try:
-                k = rpc('zu_work_key', {'o': c['owner']})
-            except Exception:
-                k = ''
-            if not k and not MOCK:
-                err('내 키 못 읽음')
-                continue
-            if k and k.lstrip().startswith('{'):           # 버텍스 서비스 계정 JSON
-                k = owner_cred(k)
-                if not k:
-                    continue
-            USE.update(keys=[k] if k else None, models=[c['model']] + MODELS if c.get('model') else None,
-                       img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
-        elif not shared:
-            err('공용 키 없음')
+        if not use_for(c, shared):
             continue
-        elif c.get('admin'):                        # 관리자는 내 키 없이도 모든 모델 (공용 키 · 버텍스)
-            USE.update(models=[c['model']] + MODELS if c.get('model') else None,
-                       img=[c['img_model']] + IMG_MODELS if c.get('img_model') else None)
         try:
             n += run_char(c, worlds)
             done += 1
@@ -884,9 +916,9 @@ def main(quiet=False):
             err('캐릭터 ' + type(e).__name__)
     if any('API_KEY' in k or '키 없음' in k for k in ERR):
         print('키 모양: ' + key_shapes())
-    if quiet and not n and not ERR:
+    if quiet and not n and not ni and not ERR:
         return
-    print(time.strftime('%H:%M ') + f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
+    print(time.strftime('%H:%M ') + f'캐릭터 {done}/{len(chars)}명 · 한 일 {n}개' + (f' · 부탁 사진 {ni}장' if ni else '') + (' · 오류: ' + ', '.join(f'{k} {v}' for k, v in ERR.items()) if ERR else ''))
 
 
 if __name__ == '__main__':

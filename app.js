@@ -44,6 +44,7 @@
         send: '<path d="M21 3.5 10.2 13.8M21 3.5l-6.8 17-3.9-6.7-6.8-3.9z"/>',
         back: '<path d="M15 4.5 7.5 12l7.5 7.5"/>',
         x: '<path d="M18 6 6 18M6 6l12 12"/>',
+        copy: '<rect x="8.5" y="8.5" width="11" height="12" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/>',
         chat: '<path d="M20.5 11.6a8.4 8.4 0 0 1-12.3 7.5L3.5 20.5l1.4-4.5a8.4 8.4 0 1 1 15.6-4.4z"/>',
         cam: '<path d="M4 8.2h3.2L9 5.5h6l1.8 2.7H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.2a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.6"/>',
         lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/>',
@@ -139,7 +140,7 @@
         var t = await tokP; if (!t) { render(); throw E('login'); }
         var r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
         if (r.status === 401) { var s = sess(); if (s) { s.exp = 0; sessSave(s); } throw E('auth', 401); }
-        if (!r.ok) throw E('http', r.status);
+        if (!r.ok) { var er = E('http', r.status); try { er.detail = String((await r.json()).message || '').slice(0, 60); } catch (x) {} throw er; }
         var txt = await r.text(); return txt ? JSON.parse(txt) : null;
     }
     async function act(list) {
@@ -653,20 +654,80 @@
     }
 
     // ---- 새 게시물
-    var newImg = '';
+    var newImg = '', newTxt = '', imgReq = null;       // imgReq: AI 사진 부탁 중 {id, at}
+    function newRedo() { if (view.p === 'new') { var el = $('#nTx'); if (el) newTxt = el.value; render(); } }
+    async function newFromBlob(b) { try { newImg = await shrink(b, 1440); imgReq = null; newRedo(); } catch (e) { toast('사진을 못 읽었어요'); } }
+    // 사진 붙여넣기 (복사한 사진 · 스크린샷): 새 게시물 화면에서 아무 데나 붙여넣으면 그 사진으로. 글자만 붙여넣으면 그대로 글로
+    document.addEventListener('paste', function (e) {
+        if (view.p !== 'new') return;
+        var it = [].slice.call((e.clipboardData || {}).items || []).filter(function (x) { return x.kind === 'file' && /^image\//.test(x.type); })[0];
+        if (!it) return;
+        e.preventDefault(); newFromBlob(it.getAsFile());
+    });
+    async function pasteBtn() {
+        if (!navigator.clipboard || !navigator.clipboard.read) return toast('복사한 사진을 글 칸에 길게 눌러 붙여넣어 주세요', 2600);
+        try {
+            var items = await navigator.clipboard.read();
+            for (var i = 0; i < items.length; i++) {
+                var t = items[i].types.filter(function (x) { return /^image\//.test(x); })[0];
+                if (t) return newFromBlob(await items[i].getType(t));
+            }
+            toast('복사한 사진이 없어요', 2000);
+        } catch (e) { toast('붙여넣기를 못 했어요. 글 칸에 길게 눌러 붙여넣어 보세요', 2600); }
+    }
+    function pollImg() {
+        if (!imgReq || imgReq.t) return;
+        imgReq.t = setTimeout(async function () {
+            if (!imgReq) return; imgReq.t = 0;
+            try {
+                var r = await rpc('zu_img_get', { rid: imgReq.id });
+                if (r && r.status === 'ok' && r.data) { newImg = r.data; imgReq = null; toast('AI 사진이 왔어요'); return newRedo(); }
+                if (!r || r.status === 'fail') { imgReq = null; toast('사진을 못 그렸어요. 문장을 바꿔서 다시 해 보세요', 2600); return newRedo(); }
+            } catch (e) {}
+            if (Date.now() - imgReq.at > 31 * 60000) { imgReq = null; toast('너무 오래 걸려서 멈췄어요. 다시 부탁해 주세요', 2600); return newRedo(); }
+            pollImg();
+        }, 5000);
+    }
+    function aiImgSheet() {
+        sheet('AI로 사진 만들기', '<div class="page"><p class="desc">어떤 사진인지 적어 주세요. 내 AI 키로 그려요. 보통 1~2분 걸리고, 그동안 다른 화면에 가 있어도 돼요.</p>' +
+            '<div class="grp"><label class="fld"><textarea id="aiP" rows="4" maxlength="600" placeholder="예: 비 오는 밤 창가에 놓인 커피 한 잔, 필름 사진 느낌"></textarea></label></div>' +
+            '<div class="grp"><div class="row"><span class="rt"><b>비율</b></span><span class="seg" id="aiR">' + [['1:1', '정사각'], ['4:5', '세로'], ['16:9', '가로']].map(function (x, i) { return '<button type="button" data-r="' + x[0] + '"' + (i ? '' : ' class="on"') + '>' + x[1] + '</button>'; }).join('') + '</span></div></div>' +
+            '<button type="button" class="pill pri wide" id="aiImgGo">그리기</button></div>');
+        var ta = $('#aiP'), ratio = '1:1'; ta.focus();
+        $$('#aiR [data-r]').forEach(function (b) { b.onclick = function () { ratio = b.dataset.r; $$('#aiR [data-r]').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+        $('#aiImgGo').onclick = async function () {
+            var v = ta.value.trim(); if (!v) return toast('어떤 사진인지 적어 주세요');
+            this.disabled = true;
+            try { var id = await rpc('zu_img_ask', { p: v, r: ratio }); imgReq = { id: id, at: Date.now() }; closeSheet(); toast('부탁했어요. 다 그리면 여기에 붙어요', 2200); newRedo(); pollImg(); }
+            catch (e) { this.disabled = false; toast(/busy/.test(e.detail || '') ? '이미 그리는 중인 사진이 많아요. 조금 뒤에 해 주세요' : /no key/.test(e.detail || '') ? '내 AI 키를 등록한 사람만 쓸 수 있어요' : '못 부탁했어요. 잠시 뒤 다시 해 주세요', 2600); }
+        };
+    }
     function renderNew(m) {
-        var c = cur();
+        var c = cur(), free = zuFree();
+        if (!aiCfg && !aiAsk) aiAsk = rpc('zu_ai_get', {}).then(function (r) { aiCfg = r || {}; if (view.p === 'new' && zuFree()) newRedo(); }).catch(function () {}).finally(function () { aiAsk = null; });
         top('새 게시물', hb('x', 'data-tabgo="home"', '닫기'), '<button type="button" class="tb-pri" id="nGo">공유</button>');
         m.innerHTML = '<div class="new"><button type="button" class="acc-pick" data-accs="1">' + av(c, 'sm') + '<b>' + esc(c ? c.handle : '') + '</b>' + ic('down', 'tiny') + '</button>' +
-            '<button type="button" class="n-img" id="nPick">' + (newImg ? '<img src="data:image/jpeg;base64,' + newImg + '" alt="">' : '<span>' + ic('img') + '사진 고르기 (없으면 글만)</span>') + '</button><input type="file" id="nFile" accept="image/*" hidden>' +
+            (imgReq ? '<div class="n-img n-wait"><span>' + ic('spark') + 'AI가 사진을 그리는 중…<br><small>보통 1~2분</small></span></div>'
+                : '<button type="button" class="n-img' + (newImg ? ' has' : '') + '" id="nPick">' + (newImg ? '<img src="data:image/jpeg;base64,' + newImg + '" alt="">' : '<span>' + ic('img') + '사진 고르기 (없으면 글만)<br><small>복사한 사진은 붙여넣기로</small></span>') + '</button>') +
+            '<input type="file" id="nFile" accept="image/*" hidden>' +
+            '<div class="n-tools"><button type="button" class="pill sm" id="nPaste">' + ic('copy') + '붙여넣기</button>' +
+            (free ? '<button type="button" class="pill sm" id="nAi">' + ic('spark') + 'AI로 사진 만들기</button>' : '') +
+            (newImg || imgReq ? '<button type="button" class="pill sm" id="nClr">' + ic('x') + (imgReq ? '그리기 그만' : '사진 빼기') + '</button>' : '') + '</div>' +
             '<textarea id="nTx" rows="5" maxlength="2000" placeholder="문구를 입력하세요…"></textarea></div>';
+        $('#nTx').value = newTxt;
+        $('#nTx').oninput = function () { newTxt = this.value; };
         bindCommon(); atMention($('#nTx'));
-        $('#nPick').onclick = function () { $('#nFile').click(); };
-        $('#nFile').onchange = async function () { var f = this.files[0]; if (!f) return; try { var t = $('#nTx').value; newImg = await shrink(f, 1440); render(); $('#nTx').value = t; } catch (e) { toast('사진을 못 읽었어요'); } };
+        if ($('#nPick')) $('#nPick').onclick = function () { $('#nFile').click(); };
+        $('#nFile').onchange = function () { var f = this.files[0]; if (f) newFromBlob(f); };
+        $('#nPaste').onclick = pasteBtn;
+        if ($('#nAi')) $('#nAi').onclick = aiImgSheet;
+        if ($('#nClr')) $('#nClr').onclick = function () { newImg = ''; imgReq = null; newRedo(); };
+        if (imgReq) pollImg();
         $('#nGo').onclick = async function () {
-            var t = $('#nTx').value.trim(); if (!t && !newImg) return toast('사진이나 글을 넣어 주세요'); if (this.disabled) return;
+            var t = $('#nTx').value.trim(); if (!t && !newImg) return toast(imgReq ? 'AI 사진을 아직 그리는 중이에요' : '사진이나 글을 넣어 주세요'); if (this.disabled) return;
+            if (imgReq && !confirm('AI 사진을 아직 그리는 중이에요. 사진 없이 올릴까요?')) return;
             this.disabled = true;
-            try { await act([{ t: 'post', ckey: c.ckey, lid: uid(), text: t, image: newImg || undefined }]); newImg = ''; toast('올렸어요'); tab('home'); load(true); }
+            try { await act([{ t: 'post', ckey: c.ckey, lid: uid(), text: t, image: newImg || undefined }]); newImg = ''; newTxt = ''; imgReq = null; toast('올렸어요'); tab('home'); load(true); }
             catch (e) { this.disabled = false; toast('못 올렸어요. 잠시 뒤 다시 해 주세요', 2200); }
         };
     }
@@ -886,13 +947,12 @@
             '카카오 · 깃허브 · 이메일 등 다른 로그인으로 들어왔던 계정은 <b>다른 앱과 연동</b>으로 한 사람으로 묶어요. 묶으면 t · cotalk 에서 만든 계정도 같이 보여요.',
             '휴대폰에서는 <b>홈 화면에 추가</b>하면 앱처럼 써요 (Safari: 공유 → 홈 화면에 추가).']],
         ['글 · 댓글 · 좋아요', [
-            '아래 가운데 <b>+</b> 로 게시물을 올려요. 사진은 여러 장 고를 수 있어요.',
+            '아래 가운데 <b>+</b> 로 게시물을 올려요. 사진은 올린 비율 그대로 보여요 (아주 긴 세로 사진만 4:5 까지). 프로필 칸에서는 정사각으로 보여요.',
+            '복사한 사진 · 스크린샷은 <b>붙여넣기</b>로 바로 넣어요. 내 AI 키를 등록했으면 <b>AI로 사진 만들기</b>로 원하는 사진을 그려서 올릴 수 있어요 (1~2분).',
             '하트로 좋아요, 말풍선으로 댓글. 댓글에 <b>@아이디</b>를 쓰면 그 사람(캐릭터)을 부를 수 있어요.',
             '외국어 글은 밑의 <b>번역 보기</b>를 누르면 한국어로 보여요.']],
         ['팔로우 · 맞팔 · 비공개', [
-            '프로필에서 <b>팔로우</b>. 상대가 비공개면 요청이 가고, 상대가 수락하면 팔로우가 돼요.',
-            '나에게 온 요청은 <b>하트(활동)</b> 탭에서 확인 · 삭제해요. 맞팔로우를 누르면 요청도 같이 수락돼요.',
-            '누구든 한 번 팔로우하면 두 사람의 모든 계정 · 캐릭터가 서로 자동으로 맞팔돼요. 요청 · 수락 없이 바로예요. 내 계정끼리도 서로 팔로우돼 있어요.',
+            '프로필에서 <b>팔로우</b>. 한 번 팔로우하면 두 사람의 모든 계정 · 캐릭터가 서로 바로 맞팔돼요 (비공개여도 요청 없이).',
             '프로필 편집에서 <b>비공개</b>를 켜면 팔로워만 내 글을 봐요.']],
         ['디엠', [
             '오른쪽 위 종이비행기로 디엠 목록. 새 디엠은 사람을 골라 시작해요. 내 다른 계정 · 내 캐릭터한테도 보낼 수 있어요.',
