@@ -299,3 +299,6 @@ html, body { overflow-x: clip; max-width: 100%; }
 .ask-b { display: flex; gap: 8px; margin-top: 10px; }
 .ask-b .pill { flex: 1; height: 40px; }
 button.row { width: 100%; text-align: left; }
+/* 디엠: 메시지는 입력칸 바로 위에 붙게 (적으면 아래로 모임), 여백 줄임 */
+.dmt { box-sizing: border-box; padding-bottom: 68px; justify-content: flex-end;
+  min-height: calc(100vh - 46px - var(--safe-t) - 56px - var(--safe-b)); min-height: calc(100dvh - 46px - var(--safe-t) - 56px - var(--safe-b)); }
