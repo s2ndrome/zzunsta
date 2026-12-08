@@ -842,7 +842,17 @@
         });
         return ev.sort(byAtDesc).slice(0, 80);
     }
-    function dmSeen() { try { return JSON.parse(kept('zu_dmseen') || '{}') || {}; } catch (e) { return {}; } }     // 디엠 읽은 시각 (스레드별)
+    function dmSeen() { try { return JSON.parse(kept('zu_dmseen') || '{}') || {}; } catch (e) { return {}; } }     // 디엠 읽은 시각 (스레드별, 이 기기)
+    function tsn(x) { var t = Date.parse(String(x || '').replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d\d)$/, '$1:00')); return isNaN(t) ? 0 : t; }
+    function dmReadAt(k) { return Math.max(tsn(dmSeen()[k]), tsn(((st && st.dm_reads) || {})[k])); }     // 이 기기 · 서버(다른 앱 · 기기에서 읽은 것) 중 늦은 것
+    var dmReadSent = {};
+    function dmMarkRead(me, to, at) {
+        var k = me + ':' + to; if (!at) return;
+        if (dmSeen()[k] !== at) { var ds = dmSeen(); ds[k] = at; keep('zu_dmseen', JSON.stringify(ds)); }
+        if (tsn(((st && st.dm_reads) || {})[k]) >= tsn(at) || dmReadSent[k] === at) return;
+        dmReadSent[k] = at;
+        act([{ t: 'dm_read', me: me, to: to, at: at }]).then(function () { if (st) { st.dm_reads = st.dm_reads || {}; st.dm_reads[k] = at; } }).catch(function () { delete dmReadSent[k]; });
+    }
     function actNew() { var e = events()[0]; return !!(e && e.at > (kept('zu_seen'))); }
     function renderAct(m) {
         top('활동');
@@ -873,7 +883,7 @@
             var other = meSide === d.from_acc ? d.to_acc : d.from_acc, k = meSide + ':' + other;
             var t = th[k] = th[k] || { me: meSide, to: other, l: [] }; t.l.push(d);
         });
-        return Object.keys(th).map(function (k) { var t = th[k]; t.l.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }); t.last = t.l[t.l.length - 1]; t.unread = t.last.from_acc !== t.me && t.last.created_at > (dmSeen()[k] || ''); return t; })
+        return Object.keys(th).map(function (k) { var t = th[k]; t.l.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }); t.last = t.l[t.l.length - 1]; t.unread = t.last.from_acc !== t.me && tsn(t.last.created_at) > dmReadAt(k); return t; })
             .sort(function (a, b) { return a.last.created_at < b.last.created_at ? 1 : -1; });
     }
     function dmUnread() { return threads().some(function (t) { return t.unread; }); }
@@ -912,7 +922,7 @@
     function renderThread(m) {
         var a = acc[view.to] || {}, my = acc[view.me] || {}, k = view.me + ':' + view.to;
         var t = threads().filter(function (x) { return x.me === view.me && x.to === view.to; })[0] || { l: [] };
-        if (t.last && dmSeen()[k] !== t.last.created_at) { var ds = dmSeen(); ds[k] = t.last.created_at; keep('zu_dmseen', JSON.stringify(ds)); }
+        if (t.last) dmMarkRead(view.me, view.to, t.last.created_at);
         top('<button type="button" class="dm-who" data-prof="' + esc(view.to) + '">' + av(a, 'sm') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'));
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
             var mine = d.from_acc === view.me;
