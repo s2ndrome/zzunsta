@@ -329,3 +329,9 @@ html, body { font-size: 13px; }
 .ev p { font-size: 13px; } .ev .w { font-size: 12px; }
 .grp-h { font-size: 13px; }
 .row b { font-size: 14px; } .row small { font-size: 12px; }
+
+/* @태그 (게시물 글 · 댓글 · 소개) */
+.at { color: #00376b; cursor: pointer; font-weight: 500; }
+.pm.txt .at { color: inherit; text-decoration: underline; }
+:root[data-theme="dark"] .at { color: #e0f1ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .at { color: #e0f1ff; } }

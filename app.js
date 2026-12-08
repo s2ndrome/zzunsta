@@ -211,6 +211,13 @@
     function canSeeOwner(a) { return a && (a.mine || a.see); }
     function mutual(a) { return a && (a.mine || (a.see && a.seesme)); }
     function postsOf(id) { return ((st && st.posts) || []).filter(function (p) { return p.account === id; }).sort(byAtDesc); }
+    function rich(t) {             // @아이디 태그: 파란 글씨, 누르면 그 프로필
+        var by = {}; Object.keys(acc).forEach(function (id) { var h = String(acc[id].handle || '').toLowerCase(); if (h && !by[h]) by[h] = id; });
+        return esc(t).replace(/(^|[^\w.가-힣@])@([a-z0-9._가-힣]{1,30})/gi, function (m, pre, h) {
+            var hh = h.replace(/\.+$/, ''), rest = h.slice(hh.length), id = by[hh.toLowerCase()];
+            return pre + '<span class="at"' + (id ? ' data-prof="' + esc(id) + '"' : '') + '>@' + hh + '</span>' + rest;
+        });
+    }
     function byAtDesc(a, b) { return a.at < b.at ? 1 : -1; }
     function handle(id) { var a = acc[id]; return a ? a.handle : '알 수 없음'; }
 
@@ -366,9 +373,9 @@
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
     function postHTML(p, full) {
         var a = acc[p.account] || {}, cm = p.comments || [], nl = (p.likes || []).length;
-        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>' + (trUI(p.text, p.tr, 'tr') ? '<p class="cap tr-cap">' + trUI(p.text, p.tr, 'tr') + '</p>' : '');
-        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + esc(p.text) + trUI(p.text, p.tr, 'tr') + '</p>' : '', nc = cm.length;
-        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + esc(c.text) + trUI(c.text, c.tr, 'tr') + '</p>'; }).join('');
+        var media = p.photo ? '<div class="pm"><img data-img="' + esc(p.photo) + '" alt=""></div>' : '<div class="pm txt" data-dbl="' + esc(p.id) + '"><p>' + rich(p.text) + '</p></div>' + (trUI(p.text, p.tr, 'tr') ? '<p class="cap tr-cap">' + trUI(p.text, p.tr, 'tr') + '</p>' : '');
+        var cap = p.photo && p.text ? '<p class="cap"><b data-prof="' + esc(p.account) + '">' + esc(a.handle || '') + '</b> ' + rich(p.text) + trUI(p.text, p.tr, 'tr') + '</p>' : '', nc = cm.length;
+        var prev = full ? '' : cm.slice(-2).map(function (c) { return '<p class="cprev"><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + rich(c.text) + trUI(c.text, c.tr, 'tr') + '</p>'; }).join('');
         return '<article class="post" data-pid="' + esc(p.id) + '"><header><button type="button" class="ph" data-prof="' + esc(p.account) + '">' + av(a, 'sm') + '<span>' + esc(a.handle || '') + (a.private ? ic('lock', 'tiny') : '') + '<small>' + when(p.at) + '</small></span></button>' +
             (p.mine ? hb('more', 'data-pmore="' + esc(p.id) + '"', '더보기') : '') + '</header>' + media +
             '<div class="pa"><button type="button" class="hb' + (liked(p) ? ' liked' : '') + '" data-like="' + esc(p.id) + '" aria-label="마음">' + ic('heart') + '</button>' + (nl ? '<span class="n">' + nl + '</span>' : '') +
@@ -418,7 +425,7 @@
         };
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
-            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + esc(c.text) + trUI(c.text, c.tr, 'tr') + '</p>' +
+            return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + rich(c.text) + trUI(c.text, c.tr, 'tr') + '</p>' +
                 '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
@@ -474,7 +481,7 @@
               ((a.see || a.seesme) ? '<button type="button" class="pill" data-dmto="' + esc(id) + '">메시지</button>' : '');
         var links = String(a.links || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 3);
         m.innerHTML = '<div class="prof"><div class="card pr-card"><div class="pr-top">' + av(a, 'big') + '<div class="pr-st"><span><b>' + (lockd && !ps.length ? '-' : ps.length) + '</b>게시물</span><button type="button" data-fl="fol"><b>' + followers(id).length + '</b>팔로워</button><button type="button" data-fl="ing"><b>' + following(id).length + '</b>팔로잉</button></div></div>' +
-            '<div class="pr-info"><b>' + esc(a.name || a.handle) + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + esc(a.bio) + '</p>' : '') +
+            '<div class="pr-info"><b>' + esc(a.name || a.handle) + '</b>' + (a.category ? '<span class="cat">' + esc(a.category) + '</span>' : '') + (a.bio ? '<p>' + rich(a.bio) + '</p>' : '') +
             links.map(function (l) { var u = l.split(/\s+/).pop(); return '<a href="' + esc(/^https?:/.test(u) ? u : 'https://' + u) + '" target="_blank" rel="noopener">' + esc(u.replace(/^https?:\/\//, '')) + '</a>'; }).join('') +
             '</div><div class="pr-btn">' + btns + '</div></div>' +
             (lockd ? '<div class="lockd"><span class="lk-ic">' + ic('lock') + '</span><span class="rt"><b>' + (a.private ? '비공개 계정입니다' : '팔로우하면 게시물이 보여요') + '</b><small>' +
