@@ -43,4 +43,17 @@ jobs:
           for t in ['acc_worlds', 'acc_profs', 'zu_worlds']:
               st, body = call(f'/rest/v1/{t}?select=*&limit=0')
               print('table', t, st, '' if st == 200 else body.decode()[:20])
+          st, body = call('/rest/v1/acc_profs?select=account,share')
+          if st == 200:
+              rows = json.loads(body or b'[]')
+              sh = [x['account'] for x in rows if x.get('share')]
+              st2, b2 = call('/rest/v1/acc_worlds?select=account,world_id')
+              st3, b3 = call('/rest/v1/zu_chars?select=account,world_id')
+              aw = {x['account'] for x in json.loads(b2 or b'[]') if x.get('world_id')} if st2 == 200 else set()
+              cw = {x['account'] for x in json.loads(b3 or b'[]') if x.get('world_id')} if st3 == 200 else set()
+              print('acc_profs rows', len(rows), 'shared', len(sh), 'shared with world', sum(1 for a in sh if a in aw or a in cw), 'via acc_worlds', sum(1 for a in sh if a in aw), 'via zu_chars', sum(1 for a in sh if a in cw))
+              st4, b4 = call('/rest/v1/rpc/zu_work_worlds', {})
+              if st4 == 200:
+                  d = json.loads(b4 or b'{}') or {}
+                  print('world profs shared counts', [sum(1 for x in (v.get('profs') or []) if x.get('shared')) for v in d.values()])
           PY
