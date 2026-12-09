@@ -389,7 +389,7 @@
             '<div class="pf-2"><label class="fld"><span>이름</span><input id="psN" maxlength="40" value="' + esc(d.name || '') + '" placeholder="세계관 안에서의 이름"></label><label class="fld"><span>나이</span><input id="psA" maxlength="20" value="' + esc(d.age || '') + '" placeholder="예: 24"></label></div>' +
             '<label class="fld"><span>소속</span><select id="psO">' + ['<option value="">없음</option>'].concat((d.orgs || []).concat(d.org && (d.orgs || []).indexOf(d.org) < 0 ? [d.org] : []).map(function (o) { return '<option' + (o === d.org ? ' selected' : '') + '>' + esc(o) + '</option>'; })).join('') + '</select></label>' +
             ((d.orgs || []).length ? '' : '<p class="sub-note">' + (d.world ? '이 세계관에는 아직 소속이 없어요. 관리자가 만들면 고를 수 있어요' : '세계관을 고르면 그 세계관의 소속을 고를 수 있어요') + '</p>') +
-            '<label class="fld"><span>소개</span><textarea id="psP" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea></label>' +
+            '<label class="fld"><span>소개</span><textarea id="psP" rows="4" maxlength="8000" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea></label>' +
             '<label class="fld"><span>호칭 (남을 부르는 말)</span><textarea id="psC" rows="2" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠">' + esc(d.calls || '') + '</textarea></label>' +
             '<div class="ps-act">' + (d.world ? '<button type="button" class="pill sm" id="psL">이 세계관 사람들</button>' : '') + '<button type="button" class="pill sm pri" id="psGo">소개 저장</button></div>';
         atMention($('#psC'));
@@ -1107,7 +1107,7 @@
                 '<div class="pf-2"><label class="fld"><span>이름</span><input id="pfN' + i + '" maxlength="40" value="' + esc(x.name || '') + '" placeholder="예: 한서준"></label>' +
                 '<label class="fld"><span>나이</span><input id="pfA' + i + '" maxlength="20" value="' + esc(x.age || '') + '" placeholder="예: 24"></label></div>' +
                 '<label class="fld"><span>소속</span><select class="pf-org" id="pfO' + i + '" data-v="' + esc(x.org || '') + '"></select></label>' +
-                '<label class="fld"><span>프로필</span><textarea id="pfP' + i + '" rows="4" maxlength="1500" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치">' + esc(x.prof || '') + '</textarea></label>' +
+                '<label class="fld"><span>프로필</span><textarea id="pfP' + i + '" rows="4" maxlength="8000" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치">' + esc(x.prof || '') + '</textarea></label>' +
                 '<label class="fld"><span>호칭 (이 사람이 남을 부르는 말)</span><textarea id="pfC' + i + '" rows="3" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠&#10;@아이디 : 야, 꼬맹이">' + esc(x.calls || '') + '</textarea></label>';
             pfBox.appendChild(d); orgFill();
             d.querySelector('.pf-x').onclick = function () { if (($('#pfH' + i).value + $('#pfP' + i).value).trim() && !confirm('이 프로필을 뺄까요?')) return; d.remove(); };
@@ -1168,7 +1168,7 @@
         m.innerHTML = '<div class="page"><div class="grp"><div class="row">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle) + '</b><small>' + esc(a.name || '') + '</small></span></div></div>' +
             (charCfg.err ? '<p class="desc">캐릭터 설정을 서버에서 못 불러왔어요. 서버 규칙(schema.sql)이 최신인지 확인해 주세요.</p>' : '') +
             '<p class="grp-h">지금 게시물</p><div class="grp"><button type="button" class="row" data-ask="1"><span class="rt"><b>게시물 부탁하기</b><small>무엇을 올릴지 적어 두면 다음 차례에 올라와요</small></span></button></div>' + askState() +
-            '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="4000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(cv.persona || '') + '</textarea></label></div>' +
+            '<p class="grp-h">성격 · 말투 · 설정</p><div class="grp"><label class="fld"><textarea id="chP" rows="8" maxlength="20000" placeholder="예: 20대 바리스타. 장난스럽고 다정함. 반말. 사진 찍는 걸 좋아함…">' + esc(cv.persona || '') + '</textarea></label></div>' +
             '<p class="grp-h">외형 (AI 사진 프롬프트)</p><div class="grp"><label class="fld"><textarea id="chLk" rows="4" maxlength="2000" placeholder="예: 20대 중반 남자, 180cm, 검은 웨이브 단발, 왼쪽 눈 밑 점, 마른 체형, 오버핏 니트 · 검은 슬랙스, 은색 반지">' + esc(cv.look || '') + '</textarea></label></div>' +
             '<p class="desc">캐릭터가 나오는 사진을 그릴 때 늘 이 모습으로 그려요. 영어로 써도 돼요.</p>' +
             '<p class="grp-h">외형 참고 사진 (최대 3장)</p><div class="refs" id="chRefs"></div><input type="file" id="chRefIn" accept="image/*" multiple hidden>' +
