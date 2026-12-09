@@ -13,7 +13,7 @@ textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px
 </style></head><body><div class="w">
 <h1>Supabase SQL</h1>
 <p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
-<p class="ver" id="ver">버전: 12월 09일 17:23 · 새 기능: 세계관에 유저 넣기 · 세계관끼리 댓글 자주 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
+<p class="ver" id="ver">버전: 12월 09일 17:57 · 새 기능: t · cotalk 세계관 댓글 · 댓글 마음 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
 <button id="cp">SQL 전체 복사</button>
 <textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
 -- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
@@ -1237,6 +1237,18 @@ revoke all on function public.zz_prof_get(text), public.zz_prof_save(text, boole
 grant execute on function public.zz_prof_get(text), public.zz_prof_save(text, boolean, text, text, text, text), public.zz_world_people(bigint) to authenticated;
 revoke all on function public.zu_work_worlds() from public, anon, authenticated;
 grant execute on function public.zu_work_worlds() to service_role;
+create or replace function public.bot_world_mates(k text) returns jsonb   -- 내 계정마다 같은 공용 세계관에 있는 계정 id 들
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception 'bad key'; end if;
+  return (select coalesce(jsonb_object_agg(a.ckey, (select coalesce(jsonb_agg(m.account), '[]') from (
+      select x.account from acc_worlds x where x.world_id = w.world_id and x.account &lt;&gt; a.id
+      union select c.account from zu_chars c where c.world_id = w.world_id and c.account &lt;&gt; a.id) m)), '{}')
+    from acc_worlds w join accounts a on a.id = w.account where a.owner = o);
+end $$;
+revoke all on function public.bot_world_mates(text) from public;
+grant execute on function public.bot_world_mates(text) to anon, authenticated;
 revoke all on function public.bot_worlds(text) from public;
 grant execute on function public.bot_worlds(text) to anon, authenticated;
 
