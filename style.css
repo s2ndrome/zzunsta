@@ -148,6 +148,11 @@ body:has(.login), body:has(.login) #top { background: var(--lg-bg); }
 .cms { padding: 4px 0 120px; }
 .cm { display: flex; gap: 12px; padding: 10px 14px; }
 .cm.sub { padding-left: 58px; }
+.cm .cb { flex: 1; min-width: 0; }
+.chb { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 0; color: var(--sub); align-self: flex-start; }
+.chb .ic-s { width: 13px; height: 13px; }
+.chb small { font-size: 10px; line-height: 1; }
+.chb.liked { color: var(--red); } .chb.liked .ic-s { fill: var(--red); stroke: var(--red); }
 .cb p { margin: 0; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
 .cb b { font-weight: 600; }
 .cw { display: flex; gap: 12px; color: var(--sub); font-size: 11px; margin-top: 3px; }

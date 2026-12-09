@@ -632,10 +632,12 @@
             var h = handle(to.account); if (String(c.text || '').trim().toLowerCase().indexOf('@' + String(h).toLowerCase()) === 0) return '';
             return '<span class="at" data-prof="' + esc(to.account) + '">@' + esc(h) + '</span> ';
         };
+        var nl = function (c) { return (c.likes || []).length; }, cliked = function (c) { var u = cur(); return !!(u && (c.likes || []).indexOf(u.id) >= 0); };
         var rootOf = function (c) { var x = c, n = 0; while (x.reply_to && byId[x.reply_to] && n++ < 20) x = byId[x.reply_to]; return x.id; };
         var one = function (c, sub) {
             return '<div class="cm' + (sub ? ' sub' : '') + '">' + av(acc[c.account], sub ? 'xs' : 'sm') + '<div class="cb"><p><b data-prof="' + esc(c.account) + '">' + esc(handle(c.account)) + '</b> ' + atTag(c) + rich(c.text) + trUI(c.text, c.tr, 'tr') + '</p>' +
-                '<span class="cw">' + when(c.at) + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div></div>';
+                '<span class="cw">' + when(c.at) + (nl(c) ? '<button type="button" data-clist="' + esc(c.id) + '">마음 ' + nl(c) + '개</button>' : '') + '<button type="button" data-rep="' + esc(c.id) + '">답글 달기</button>' + (c.mine || p.mine ? '<button type="button" data-cdel="' + esc(c.id) + '">삭제</button>' : '') + '</span></div>' +
+                '<button type="button" class="chb' + (cliked(c) ? ' liked' : '') + '" data-clike="' + esc(c.id) + '" aria-label="댓글 마음">' + ic('heart') + (nl(c) ? '<small>' + nl(c) + '</small>' : '') + '</button></div>';
         };
         m.innerHTML = postHTML(p, true) + '<div class="cms">' + tops.map(function (c) {
             return one(c) + cm.filter(function (x) { return x !== c && x.reply_to && rootOf(x) === c.id; }).map(function (x) { return one(x, true); }).join('');
@@ -643,6 +645,19 @@
             '<input id="cIn" maxlength="1000" placeholder="댓글 달기…" autocomplete="off"></div><button type="button" class="send" id="cGo">게시</button></div>';
         bindCommon(); bindPosts(m);
         $$('[data-rep]', m).forEach(function (b) { b.onclick = function () { replyTo = byId[b.dataset.rep]; render(); var i = $('#cIn'); i.value = '@' + handle(replyTo.account) + ' '; i.focus(); }; });
+        $$('[data-clike]', m).forEach(function (b) { b.onclick = async function () {          // 댓글 마음 (누른 계정: 지금 쓰는 계정)
+            var c = byId[b.dataset.clike], u = cur(); if (!c || !u) return;
+            var on = cliked(c); c.likes = on ? (c.likes || []).filter(function (x) { return x !== u.id; }) : (c.likes || []).concat([u.id]);
+            render();
+            try { await act([{ t: on ? 'cunlike' : 'clike', ckey: u.ckey, cid: c.id }]); } catch (e) { toast('못 했어요. 잠시 뒤 다시 해 주세요'); }
+            load(true);
+        }; });
+        $$('[data-clist]', m).forEach(function (b) { b.onclick = function () {               // 누가 눌렀는지
+            var c = byId[b.dataset.clist]; if (!c) return;
+            sheet('마음', '<div class="lst">' + (c.likes || []).map(function (id) { var x = acc[id] || {}; return '<button type="button" class="li" data-prof="' + esc(id) + '">' + av(x, 'md') + '<span class="rt"><b>' + esc(x.handle || '') + '</b><small>' + esc(x.name || '') + '</small></span></button>'; }).join('') + '</div>');
+            paintImgs($('#sheet') || document);
+            $$('#sheet [data-prof]').forEach(function (x) { x.onclick = function () { closeSheet(); go({ p: 'prof', id: x.dataset.prof }); }; });
+        }; });
         $$('[data-cdel]', m).forEach(function (b) { b.onclick = async function () { if (!confirm('댓글을 지울까요?')) return; try { await act([{ t: 'del_comment', lid: b.dataset.cdel }]); } catch (e) { toast('못 지웠어요'); } load(true); }; });
         if ($('#rtoX')) $('#rtoX').onclick = function () { replyTo = null; render(); };
         var send = async function () {

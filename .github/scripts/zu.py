@@ -783,6 +783,8 @@ def run_char(c, worlds):
                     unuse(o, uk)
             if t:
                 acts.append({'t': 'comment', 'ckey': ck, 'post': p['id'], 'reply_to': cm['id'], 'text': t, 'tr': str(r.get('tr') or '').strip()[:3000], 'lid': lid('c'), '_u': [uk] if uk else []})
+                if me not in (cm.get('likes') or []) and (cm.get('account') in own or random.random() < 0.5):
+                    acts.append({'t': 'clike', 'ckey': ck, 'cid': cm['id']})   # 답글 단 댓글에 마음 (주인 · 짝 댓글은 늘)
 
     # 2-1) 나를 @태그한 게시물 · 댓글 → 꼭 댓글 달러 감
     tag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
