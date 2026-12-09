@@ -650,6 +650,13 @@ def run_char(c, worlds):
     world = wd.get('text', '')
     own = {a['id'] for a in st.get('accounts') or [] if not is_char(a)}     # 이 캐릭터 주인의 유저 계정들 (zzunsta · t · cotalk)
     sysp = system_for(c, world, wd.get('rels', ''), wd.get('profs'))
+    pt = c.get('partner') if c.get('partner') in own else None
+    if pt:                                          # 짝을 정해 뒀으면: 짝에게만 주인 대우 (주인의 다른 유저 계정은 그냥 아는 사람)
+        others = [label(who(st, x)) for x in own if x != pt]
+        sysp += (f"\n# 네 짝 (가장 중요)\n- {label(who(st, pt))} 이(가) 네 짝이야. 이 사람에게는 짝으로서 대해."
+                 + (f"\n- {', '.join(others)} 은(는) 네 짝이 아니야. 짝처럼 대하지 마 (관계 · 세계관에 적힌 대로)." if others else ''))
+        own = {pt}
+    OWNW = '네 짝' if pt else '주인'
     acts, newest, posted = [], seen, False
     _refs = []
 
@@ -808,7 +815,7 @@ def run_char(c, worlds):
         thread = '\n'.join(label(who(st, x.get('account'))) + ': ' + (x.get('text') or '') for x in (p.get('comments') or [])[-8:])
         q = (f"# {label(pa)} 의 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n" +
              (f"# 댓글들 (오래된 것부터)\n{thread}\n\n" if thread else '') +
-             (f"# {'너에게 단 댓글 (주인)' if mine_u else '너를 태그한 댓글'}\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n이 댓글에 짧은 답글 하나." if cm else
+             (f"# {'너에게 단 댓글 (' + OWNW + ')' if mine_u else '너를 태그한 댓글'}\n{label(who(st, cm.get('account')))}: {cm.get('text')}\n\n# 할 일\n이 댓글에 짧은 답글 하나." if cm else
               '# 할 일\n이 게시물 글에 네가 태그됐어. 게시물에 짧은 댓글 하나.') +
              '\n출력: {"text": "댓글", "tr": "한국어 번역 또는 빈칸"}')
         r = parse(gemini(sysp, q))
@@ -1013,6 +1020,8 @@ def learn(c, st):
     for a in st.get('accounts') or []:
         if not is_char(a):
             m['own'].add(a['id'])
+    if c.get('partner') in m['own']:
+        m['own'] = {c['partner']}
     for f in st.get('follows') or []:
         if f.get('follower') == me and f.get('status') == 'ok':
             m['fol'].add(f.get('followee'))
