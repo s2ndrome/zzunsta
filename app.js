@@ -153,12 +153,16 @@
     // ---------------------------------------------------------------- 서버 상태
     var st = null, loading = false, loadAt = 0;
     var acc = {}, mineIds = {}, people = {}, extra = {};   // id → 계정
+    var stVer = null, noVer = false;
     async function load(force, bg) {           // bg: 저절로 하는 새로고침 (글 쓰는 중이면 화면을 다시 안 그림)
         if (!sess() || loading || (!force && Date.now() - loadAt < 20000)) return;
         loading = true;
         try {
+            var v = null;                                   // 바뀐 게 없으면 큰 상태를 다시 안 받음 (서버 전송량 절약). 5분에 한 번은 그래도 새로
+            if (!noVer) try { v = await rpc('zz_ver', {}); } catch (e) { v = null; if (e.status === 404) noVer = true; }   // SQL 을 아직 안 돌렸으면 예전처럼
+            if (st && (bg || !force) && (v ? v === stVer && Date.now() - loadAt < 300000 : Date.now() - loadAt < 120000)) { loading = false; return; }
             st = await rpc('zz_state', {}) || {};
-            loadAt = Date.now(); build();
+            stVer = v; loadAt = Date.now(); build();
             if (!myAccs().length) view = { p: 'setup' };
             if ((bg || !force) && writing()) pendR = true; else render();
         } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
@@ -1548,7 +1552,7 @@
         });
     })();
     setInterval(function () { if (sess() && !document.hidden) load(); }, 30000);
-    setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true, true); }, 8000);
+    setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true, true); }, 10000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); checkBuild(); } });
     setTimeout(checkBuild, 4000);
     restore().then(boot, boot);

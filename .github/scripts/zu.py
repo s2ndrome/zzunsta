@@ -637,7 +637,7 @@ def run_char(c, worlds):
     o, me = c['owner'], c['account']
     ck = c.get('ckey') or 'zu-ai'                   # 이 캐릭터 계정 (한 사람이 여러 캐릭터를 가질 수 있음)
     seen = ts(c.get('seen'))
-    st = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
+    st = work_state(o)
     wd = (worlds.get(str(c.get('world_id'))) or {}) if c.get('world_id') else {}
     world = wd.get('text', '')
     own = {a['id'] for a in st.get('accounts') or [] if not is_char(a)}     # 이 캐릭터 주인의 유저 계정들 (zzunsta · t · cotalk)
@@ -882,12 +882,8 @@ def run_char(c, worlds):
             else:
                 asked = 'fail'
                 unuse(o, 'post')
-    elif c.get('auto_post', True) and time.time() < DEADLINE and time.time() - AUTO_AT.get(c['account'], 0) > 1200:
-        AUTO_AT[c['account']] = time.time()
-        last = ts(c['last_post']) if c.get('last_post') else None
-        hours = 99 if last is None else (now() - last).total_seconds() / 3600
-        night = 0.12 if 2 <= kst().hour < 7 else 1.0     # 새벽엔 사람처럼 드물게 (가끔 잠 못 드는 글 정도)
-        if hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) * night and rpc('zu_use', {'o': o, 'k': 'post'}):
+    elif c.get('_post_go') and time.time() < DEADLINE:   # 올릴 차례인지는 main 이 미리 정함 (post_roll)
+        if rpc('zu_use', {'o': o, 'k': 'post'}):
             try:
                 post = make_post()
             except Exception as e:
@@ -973,6 +969,90 @@ def img_reqs(shared):
     return n
 
 
+# ---------------------------------------------------------------- 서버 전송량 줄이기
+# 예전엔 1분마다 캐릭터마다 큰 상태(주인마다 0.5MB+)를 받아서 하루 수 GB 가 나갔음.
+# 이제 1분마다 "새로 온 것"만 아주 작게 보고, 그 캐릭터에게 할 일이 생겼을 때만 큰 상태를 받음.
+STC = {}                                            # 이번 바퀴에 받은 상태 (주인별)
+MY = {}                                             # 캐릭터별: 내 게시물 · 내 댓글 · 아이디 · 팔로우 중 · 주인 계정
+GATE = {'t': None, 'list': None}
+FULL_AT = {}                                        # 캐릭터별 마지막으로 큰 상태를 본 때 (한 시간에 한 번은 그래도 봄)
+
+
+def work_state(o):
+    if o not in STC:
+        STC[o] = rpc('zu_work_state', {'o': o, 'since': (now() - dt.timedelta(days=3)).isoformat()}) or {}
+    return STC[o]
+
+
+def rest(q):
+    head = {'apikey': SB_KEY}
+    if SB_KEY.startswith('eyJ'):
+        head['Authorization'] = 'Bearer ' + SB_KEY
+    with urllib.request.urlopen(urllib.request.Request(f'{SB_URL}/rest/v1/{q}', headers=head), timeout=30) as r:
+        return json.loads(r.read() or 'null')
+
+
+def learn(c, st):
+    """큰 상태에서 이 캐릭터에 필요한 것만 기억 (다음 바퀴에 '나한테 온 건지' 보려고)"""
+    me = c['account']
+    m = MY[me] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': str(c.get('handle') or '').lower()}
+    for a in st.get('accounts') or []:
+        if not is_char(a):
+            m['own'].add(a['id'])
+    for f in st.get('follows') or []:
+        if f.get('follower') == me and f.get('status') == 'ok':
+            m['fol'].add(f.get('followee'))
+    for p in st.get('posts') or []:
+        if p.get('account') == me:
+            m['posts'].add(p['id'])
+        for cm in p.get('comments') or []:
+            if cm.get('account') == me:
+                m['cms'].add(cm['id'])
+
+
+def post_roll(c):
+    """자동 게시물: 20분마다 한 번 확률을 굴림 (마지막 글 4시간 뒤부터 점점 높게, 새벽엔 드물게)"""
+    if not c.get('auto_post', True) or time.time() - AUTO_AT.get(c['account'], 0) <= 1200:
+        return False
+    AUTO_AT[c['account']] = time.time()
+    last = ts(c['last_post']) if c.get('last_post') else None
+    hours = 99 if last is None else (now() - last).total_seconds() / 3600
+    night = 0.12 if 2 <= kst().hour < 7 else 1.0
+    return hours >= 4 and random.random() < min(1.0, (hours - 3) / 6) * night
+
+
+def who_needs(chars):
+    """새로 온 디엠 · 댓글 · 게시물 · 팔로우 요청을 아주 작게만 보고, 할 일이 생긴 캐릭터 id 들. 못 보면 None (= 다 봄)"""
+    t0 = now()
+    since = GATE['t'] or (t0 - dt.timedelta(minutes=20))
+    q = (since - dt.timedelta(minutes=15)).isoformat().replace('+00:00', 'Z')   # 앱이 시각을 조금 앞당겨 넣는 것도 잡게 넉넉히
+    try:
+        dms = rest(f'dms?select=to_acc&created_at=gt.{q}')
+        cms = rest(f'comments?select=post,account,reply_to,text&created_at=gt.{q}')
+        pos = rest(f'posts?select=account&created_at=gt.{q}')
+        fol = rest(f'follows?select=followee&created_at=gt.{q}')
+    except Exception:
+        err('새 소식 확인 못 함')
+        return None
+    GATE['t'] = t0
+    need = set()
+    for c in chars:
+        me = c['account']
+        m = MY.get(me)
+        if m is None or time.time() - FULL_AT.get(me, 0) > 3600:
+            need.add(me)
+            continue
+        if any(d.get('to_acc') == me for d in dms) or any(f.get('followee') == me for f in fol):
+            need.add(me)
+            continue
+        if any(x.get('account') != me and (x.get('post') in m['posts'] or x.get('reply_to') in m['cms'] or (m['h'] and '@' + m['h'] in str(x.get('text') or '').lower())) for x in cms):
+            need.add(me)
+            continue
+        if any(x.get('account') != me and (x.get('account') in m['fol'] or x.get('account') in m['own']) for x in pos):
+            need.add(me)
+    return need
+
+
 def main(quiet=False):
     if not SB_KEY:
         print('SUPABASE_SERVICE_KEY 가 없어서 건너뜀')
@@ -980,8 +1060,37 @@ def main(quiet=False):
     USE.update(keys=None, models=None, img=None, owner=None)   # 지난 바퀴 마지막 사람 키가 남아 있지 않게 (공용 키 확인은 공용으로)
     shared = bool(keys()) or bool(MOCK)
     ni = img_reqs(shared)                           # 사람이 기다리는 거라 먼저
+    STC.clear()
+    try:                                            # 아주 작은 목록으로 먼저: 부탁 · 올릴 차례 · 새로 온 것이 있는 캐릭터만 이번 바퀴에 일함
+        lite = rest('zu_chars?select=account,owner,ask_at,last_post,auto_post,auto_reply')
+    except Exception:
+        lite = None
+    if lite is not None:
+        need = who_needs(lite)
+        rolled = {c['account'] for c in lite if post_roll(c)}
+        go = {c['account'] for c in lite if c.get('ask_at')} | rolled
+        if need is not None:
+            go |= need
+        else:
+            go |= {c['account'] for c in lite}
+        if not go:
+            if not quiet:
+                print(time.strftime('%H:%M ') + '새로 온 것 없음')
+            return
+    else:
+        go, rolled = None, set()
     chars = rpc('zu_work_list') or []
-    worlds = rpc('zu_work_worlds') or {}
+    if go is not None:
+        chars = [c for c in chars if c['account'] in go]
+        for c in chars:
+            c['_post_go'] = c['account'] in rolled
+    else:
+        for c in chars:
+            c['_post_go'] = post_roll(c)
+    worlds = GATE.get('worlds') if GATE.get('worlds') is not None and time.time() - GATE.get('w_at', 0) < 600 else None
+    if worlds is None:
+        worlds = rpc('zu_work_worlds') or {}
+        GATE['worlds'], GATE['w_at'] = worlds, time.time()
     WORLD_OF.clear()
     WORLD_OF.update({x['account']: x.get('world_id') for x in chars if x.get('world_id')})
     CHAR_REL.clear()
@@ -997,13 +1106,15 @@ def main(quiet=False):
         if time.time() > DEADLINE:
             err('시간 초과로 남김')
             break
-        if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')):
-            continue
-        if not use_for(c, shared):
+        if not (c.get('auto_reply', True) or c.get('auto_post', True) or c.get('ask_at')) or not use_for(c, shared):
+            FULL_AT[c['account']] = time.time()            # 쉬는 캐릭터 · 키 없는 캐릭터는 한 시간에 한 번만 다시 봄
+            MY.setdefault(c['account'], {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': ''})
             continue
         try:
             n += run_char(c, worlds)
             done += 1
+            FULL_AT[c['account']] = time.time()
+            learn(c, STC.get(c['owner']) or {})
         except Exception as e:
             err('캐릭터 ' + type(e).__name__)
     if any('API_KEY' in k or '키 없음' in k for k in ERR):
