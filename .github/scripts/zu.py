@@ -650,8 +650,11 @@ def run_char(c, worlds):
     world = wd.get('text', '')
     own = {a['id'] for a in st.get('accounts') or [] if not is_char(a)}     # 이 캐릭터 주인의 유저 계정들 (zzunsta · t · cotalk)
     sysp = system_for(c, world, wd.get('rels', ''), wd.get('profs'))
-    pt = c.get('partner') if c.get('partner') in own else None
-    if pt:                                          # 짝을 정해 뒀으면: 짝에게만 주인 대우 (주인의 다른 유저 계정은 그냥 아는 사람)
+    pt = c.get('partner') if c.get('partner') in own and not c.get('solo') else None
+    if c.get('solo'):                               # 단독: 짝 없음 → 내 유저 계정도 그냥 아는 사람
+        sysp += "\n# 짝\n- 너는 짝(연인 · 파트너)이 없어. 누구에게도 짝처럼 굴지 마 (관계 · 세계관에 적힌 대로)."
+        own = set()
+    elif pt:                                          # 짝을 정해 뒀으면: 짝에게만 주인 대우 (주인의 다른 유저 계정은 그냥 아는 사람)
         others = [label(who(st, x)) for x in own if x != pt]
         sysp += (f"\n# 네 짝 (가장 중요)\n- {label(who(st, pt))} 이(가) 네 짝이야. 이 사람에게는 짝으로서 대해."
                  + (f"\n- {', '.join(others)} 은(는) 네 짝이 아니야. 짝처럼 대하지 마 (관계 · 세계관에 적힌 대로)." if others else ''))
@@ -1020,7 +1023,9 @@ def learn(c, st):
     for a in st.get('accounts') or []:
         if not is_char(a):
             m['own'].add(a['id'])
-    if c.get('partner') in m['own']:
+    if c.get('solo'):
+        m['own'] = set()
+    elif c.get('partner') in m['own']:
         m['own'] = {c['partner']}
     for f in st.get('follows') or []:
         if f.get('follower') == me and f.get('status') == 'ok':
