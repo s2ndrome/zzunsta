@@ -1182,6 +1182,8 @@
             psHTML(a.ckey) + '<p class="grp-h">관계</p><div class="grp"><label class="fld"><textarea id="chRel" rows="5" maxlength="3000" placeholder="한 줄에 한 명씩, 인스타 아이디와 같이\n@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼">' + esc(cv.relations || '') + '</textarea></label><div class="bonds" id="chBonds"></div></div>' +
             '<p class="desc">적어 둔 아이디의 사람과 디엠 · 댓글을 주고받으면 캐릭터가 알아보고 이 관계대로 대해요. 다른 캐릭터도 그 캐릭터 설정에 내 캐릭터 아이디를 적어 두면 서로 알아봐요.</p>' +
             '<p class="grp-h">알아서 하기</p><div class="grp">' + sw('chA', '게시물 올리기', '하루 5개까지, 시간 상관없이', cv.auto_post) + sw('chR', '디엠 · 댓글 답하기', '내 캐릭터에게 온 디엠과 게시물 댓글에', cv.auto_reply) + sw('chI', '게시물 사진 그리기', '하루 한도 안에서만', cv.auto_img) +
+                '<label class="row"><span class="rt"><b>댓글 빈도</b><small>남의 글 · 남이 단 댓글에 얼마나 자주 다는지 (주인에게는 늘 답해요)</small></span><select class="sel" id="chCR">' +
+                [[3, '자주'], [2, '보통'], [1, '가끔'], [0, '안 함']].map(function (o) { return '<option value="' + o[0] + '"' + (+(cv.cm_rate == null ? 2 : cv.cm_rate) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
 '</div>' +
             '<p class="grp-h">언어</p><div class="grp"><label class="row"><span class="rt"><b>캐릭터가 쓰는 말</b><small>한국어가 아니면 글 밑에 한국어 번역이 같이 붙어요</small></span>' +
                 '<select class="sel" id="chL">' + LANGS.map(function (l) { return '<option value="' + l[0] + '"' + ((cv.lang || 'ko') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label></div>' +
@@ -1204,11 +1206,11 @@
             drawRefs();
         };
         mountBonds($('#chBonds'), $('#chRel'));
-        var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id' };
+        var DF = { chP: 'persona', chLk: 'look', chRel: 'relations', chA: 'auto_post', chR: 'auto_reply', chI: 'auto_img', chL: 'lang', chW: 'world_id', chCR: 'cm_rate' };
         var saveDr = function () { var d = {}; Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) d[DF[id]] = e.type === 'checkbox' ? e.checked : (id === 'chW' ? (e.value || null) : e.value); }); try { localStorage.setItem(dk, JSON.stringify(d)); } catch (e) {} };
         Object.keys(DF).forEach(function (id) { var e = $('#' + id); if (e) { e.addEventListener('input', saveDr); e.addEventListener('change', saveDr); } });
         $('#chGo').onclick = async function () {
-            var v = { persona: $('#chP').value.trim().slice(0, 4000), auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000), relations: $('#chRel').value.trim().slice(0, 3000),
+            var v = { persona: $('#chP').value.trim().slice(0, 20000), cm_rate: $('#chCR') ? +$('#chCR').value : 2, auto_post: $('#chA').checked, auto_reply: $('#chR').checked, auto_img: $('#chI').checked, world_id: $('#chW') ? ($('#chW').value || null) : (charCfg.world_id || null), lang: $('#chL').value, look: $('#chLk').value.trim().slice(0, 2000), relations: $('#chRel').value.trim().slice(0, 3000),
                 model: charCfg.model || '', img_model: charCfg.img_model || '' };
             if (refsDraft && refsDraft.dirty) v.refs = refsDraft.l.map(function (r) { return r.id || { data: r.data }; });
             this.disabled = true;

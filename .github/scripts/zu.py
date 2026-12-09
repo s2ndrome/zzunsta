@@ -33,6 +33,14 @@ LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)
          'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)', 'it': '이탈리아어(Italiano)'}
 MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 1
 SPONT_P = 0.25                                      # 친구 새 글에 먼저 댓글 달 확률 (하루 'spont' 한도 안에서)
+CM_RATE = {0: 0.0, 1: 0.4, 2: 1.0, 3: 1.8}          # 캐릭터 설정 '댓글 빈도': 안 함 · 가끔 · 보통 · 자주 (주인에게 다는 건 늘 그대로)
+
+
+def cm_rate(c):
+    try:
+        return CM_RATE.get(int(c.get('cm_rate', 2)), 1.0)
+    except (TypeError, ValueError):
+        return 1.0
 DEADLINE = time.time() + 12 * 60
 ERR = {}
 AUTO_AT = {}
@@ -751,6 +759,8 @@ def run_char(c, worlds):
             uk = 'spont:' + me if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
             if cm.get('account') in own:
                 uk = ''                             # 주인이 단 댓글엔 한도 없이 계속 답글
+            elif random.random() >= cm_rate(c):    # 댓글 빈도를 낮춰 뒀으면 가끔만 답글
+                continue
             elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
             q = (bond_note(c, st, cm.get('account'), wd) + f"# 내 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}\n\n# 달린 댓글 ({ago(cm.get('at'))})\n{label(a)}: {cm.get('text')}\n\n"
@@ -790,6 +800,8 @@ def run_char(c, worlds):
                 keep_from(x[0].isoformat())
             break
         mine_u = bool(cm) and cm.get('account') in own
+        if not mine_u and random.random() >= cm_rate(c):
+            continue
         if not mine_u and not rpc('zu_use', {'o': o, 'k': 'comment'}):
             break
         pa = who(st, p.get('account'))
@@ -822,6 +834,7 @@ def run_char(c, worlds):
         if is_char(pa_) and (bp or 0) < 10:
             continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (모르는 캐릭터한테 무턱대고 안 누름)
         lp, cp = (1.0, SPONT_P) if bp is None else (0.3 + 0.7 * bp / 100, min(0.6, SPONT_P * bp / 50))   # 친분도 ↑ → 마음 · 댓글 자주
+        cp = min(0.8, cp * cm_rate(c))
         if not any(l.get('account') == me for l in p.get('likes') or []) and random.random() < lp:
             acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
         ownp = p.get('account') in own             # 주인 게시물: 꼭 댓글 (한도 · 개수 없이)
