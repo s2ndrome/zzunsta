@@ -1,0 +1,39 @@
+# 임시: 서버 응답 크기만 잼 (내용 안 찍음, 끝나면 지움)
+name: zsize
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          K: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, datetime as dt
+          B = 'https://deduzyzoumbinwynwejz.supabase.co/rest/v1/'
+          h = {'apikey': os.environ['K'], 'Content-Type': 'application/json'}
+          if os.environ['K'].startswith('eyJ'): h['Authorization'] = 'Bearer ' + os.environ['K']
+          def call(fn, body=None):
+              r = urllib.request.urlopen(urllib.request.Request(B + 'rpc/' + fn, data=json.dumps(body or {}).encode(), method='POST', headers=h), timeout=60)
+              raw = r.read(); return raw, json.loads(raw or 'null')
+          for fn in ('zu_work_list', 'zu_work_worlds', 'zu_work_accworlds', 'zu_work_img_list'):
+              try: raw, d = call(fn); print(fn, len(raw), 'bytes')
+              except Exception as e: print(fn, 'err', type(e).__name__)
+          raw, chars = call('zu_work_list')
+          since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=3)).isoformat()
+          seen = set()
+          for c in chars or []:
+              if c['owner'] in seen: continue
+              seen.add(c['owner'])
+              try:
+                  raw, st = call('zu_work_state', {'o': c['owner'], 'since': since})
+                  print('work_state', len(raw), 'bytes', {k: len(v) for k, v in (st or {}).items() if isinstance(v, list)})
+              except Exception as e: print('work_state err', type(e).__name__)
+          print('chars', len(chars or []), 'owners', len(seen))
+          try:
+              r = urllib.request.urlopen(urllib.request.Request(B + 'images?select=id,public&limit=5000', headers=h), timeout=60)
+              ims = json.loads(r.read()); print('images', len(ims), 'public', sum(1 for x in ims if x.get('public')))
+          except Exception as e: print('images err', type(e).__name__)
+          PY
