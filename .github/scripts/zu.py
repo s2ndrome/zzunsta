@@ -975,6 +975,7 @@ def img_reqs(shared):
 STC = {}                                            # 이번 바퀴에 받은 상태 (주인별)
 MY = {}                                             # 캐릭터별: 내 게시물 · 내 댓글 · 아이디 · 팔로우 중 · 주인 계정
 GATE = {'t': None, 'list': None}
+SEENF = set()                                       # 이미 본 팔로우 요청
 FULL_AT = {}                                        # 캐릭터별 마지막으로 큰 상태를 본 때 (한 시간에 한 번은 그래도 봄)
 
 
@@ -1030,11 +1031,12 @@ def who_needs(chars):
         dms = rest(f'dms?select=to_acc&created_at=gt.{q}')
         cms = rest(f'comments?select=post,account,reply_to,text&created_at=gt.{q}')
         pos = rest(f'posts?select=account&created_at=gt.{q}')
-        fol = rest(f'follows?select=followee&created_at=gt.{q}')
+        fol = [f for f in rest(f'follows?select=follower,followee&status=eq.pending&created_at=gt.{q}') if (f.get('follower'), f.get('followee')) not in SEENF]   # 새 팔로우 요청만 (같은 요청은 한 번만)
     except Exception:
         err('새 소식 확인 못 함')
         return None
     GATE['t'] = t0
+    SEENF.update((f.get('follower'), f.get('followee')) for f in fol)
     need = set()
     for c in chars:
         me = c['account']
