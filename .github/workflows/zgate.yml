@@ -17,5 +17,9 @@ jobs:
           print('chars', len(lite))
           print('need first', len(zu.who_needs(lite) or []))
           for c in lite: zu.MY[c['account']] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': ''}; zu.FULL_AT[c['account']] = __import__('time').time()
+          q = (zu.now() - __import__('datetime').timedelta(minutes=20)).isoformat().replace('+00:00', 'Z')
+          print('q tail', q[-6:])
+          for t in ('dms?select=to_acc', 'comments?select=post', 'posts?select=account', 'follows?select=followee'):
+              print(t.split('?')[0], len(zu.rest(t + '&created_at=gt.' + q)))
           print('need second', len(zu.who_needs(lite) or []), 'err', dict(zu.ERR))
           PY
