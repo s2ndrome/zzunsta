@@ -1,0 +1,21 @@
+# 임시: 새 문지기가 서버에서 잘 도는지 숫자만 봄 (끝나면 지움)
+name: zgate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          cd .github/scripts && python3 - <<'PY'
+          import zu
+          lite = zu.rest('zu_chars?select=account,owner,ask_at,last_post,auto_post,auto_reply')
+          print('chars', len(lite))
+          print('need first', len(zu.who_needs(lite) or []))
+          for c in lite: zu.MY[c['account']] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': ''}; zu.FULL_AT[c['account']] = __import__('time').time()
+          print('need second', len(zu.who_needs(lite) or []), 'err', dict(zu.ERR))
+          PY
