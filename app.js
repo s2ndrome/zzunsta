@@ -1089,7 +1089,7 @@
         m.innerHTML = '<div class="page">' + (worldsErr ? '<p class="desc" style="color:var(--red)">' + esc(worldsErr) + '</p>' : '') + '<p class="desc">관리자만 만들고 고칠 수 있어요. 캐릭터 주인이 캐릭터 설정에서 하나를 고르면, 그 캐릭터는 그 세계관 안에서 게시물 · 디엠 · 댓글을 써요.</p>' +
             (worlds.length ? '<div class="grp">' + worlds.map(function (w) {
                 return '<button type="button" class="row" data-wed="' + w.id + '"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>' + esc(w.name) + '</b><small>' +
-                    esc(String(w.text || '').replace(/\s+/g, ' ').slice(0, 50) || '(비어 있음)') + ' · 캐릭터 ' + (w.used || 0) + '명</small></span><span class="chev">' + ic('chev') + '</span></button>';
+                    esc(String(w.text || '').replace(/\s+/g, ' ').slice(0, 50) || '(비어 있음)') + ' · 캐릭터 ' + (w.used || 0) + '명 · 유저 ' + (w.users || 0) + '명</small></span><span class="chev">' + ic('chev') + '</span></button>';
             }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('globe') + '</span><b>세계관이 없어요</b><small>오른쪽 위 ＋로 만들어요</small></div>') + '</div>';
         bindCommon();
         $('[data-wnew]').onclick = function () { go({ p: 'wed', id: '' }); };
@@ -1106,6 +1106,8 @@
             '<p class="sub-note">프로필 · 소개 공유에서 이 목록 중 하나를 고를 수 있어요. 같은 소속끼리는 서로 같은 소속인 걸 알고 대해요.</p>' +
             '<p class="grp-h">프로필 (로어북)</p><div id="wPf"></div><button type="button" class="pill pf-add" id="wPfAdd">' + ic('plus', 'tiny') + '<span>프로필 추가</span></button>' +
             '<p class="sub-note">아이디마다 나이 · 프로필 · 남을 부르는 호칭을 적어 두면, 이 세계관을 쓰는 캐릭터들이 디엠 · 댓글에서 서로를 알아보고 그 호칭으로 불러요. 유저 아이디도 적을 수 있어요.</p>' +
+            (w.id ? '<p class="grp-h">이 세계관에 넣을 내 유저 계정</p><div class="grp" id="wMe"><p class="sub-note">불러오는 중…</p></div>' +
+                '<p class="sub-note">켜 둔 유저 계정은 이 세계관 사람이 돼요. 같은 세계관 캐릭터들이 그 세계 사람으로 알고 대하고, 게시물에 댓글도 자주 달아요. 바꾸면 바로 저장돼요.</p>' : '') +
             (w.id ? '<div class="grp"><button type="button" class="row danger" id="wDel"><span class="ri">' + ic('trash') + '</span><span class="rt"><b>이 세계관 지우기</b><small>고른 캐릭터들은 \'안 씀\'이 돼요</small></span></button></div>' : '') + '</div>';
         bindCommon();
         var pfN = 0, pfBox = $('#wPf');
@@ -1134,6 +1136,23 @@
             return d;
         };
         (Array.isArray(w.profs) ? w.profs : []).forEach(pfAdd);
+        if (w.id) rpc('zz_worlds', {}).then(function (r) {                       // 내 유저 계정 (캐릭터 말고) 넣기 · 빼기
+            var box = $('#wMe'); if (!box) return;
+            var mine = (r && r.mine) || {}, us = myAccs().filter(function (a) { return !isChar(a); });
+            if (!us.length) { box.innerHTML = '<p class="sub-note">유저 계정이 없어요</p>'; return; }
+            box.innerHTML = us.map(function (a) {
+                var cw = mine[a.ckey], other = cw && String(cw) !== String(w.id) ? ((worlds || []).filter(function (x) { return String(x.id) === String(cw); })[0] || {}).name : '';
+                return '<label class="row"><span class="ri">' + av(a, 'sm') + '</span><span class="rt"><b>' + esc(a.handle || '') + '</b><small>' + (other ? '지금은 \u2018' + esc(other) + '\u2019 에 있어요 (켜면 옮겨요)' : esc(a.name || '')) + '</small></span>' +
+                    '<input type="checkbox" class="sw" data-wme="' + esc(a.ckey) + '"' + (String(cw || '') === String(w.id) ? ' checked' : '') + '></label>';
+            }).join('');
+            paintImgs(box);
+            $$('[data-wme]', box).forEach(function (x) { x.onchange = async function () {
+                x.disabled = true;
+                try { await rpc('zz_acc_world', { ck: x.dataset.wme, wid: x.checked ? +w.id : null }); toast(x.checked ? '넣었어요' : '뺐어요'); loadWorlds(); }
+                catch (e) { x.checked = !x.checked; toast('못 바꿨어요. SQL 복사 페이지에서 새로 복사해 다시 Run 해 주세요', 3000); }
+                x.disabled = false;
+            }; });
+        }).catch(function () { var b = $('#wMe'); if (b) b.innerHTML = '<p class="sub-note">못 불러왔어요 (서버 규칙을 다시 실행해 주세요)</p>'; });
         $('#wPfAdd').onclick = function () { var d = pfAdd({}); d.querySelector('input').focus(); };
         var pfGet = function () {
             return $$('.pf-card', pfBox).map(function (d) {

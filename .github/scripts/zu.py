@@ -32,6 +32,7 @@ IMG_MODELS = [m.strip() for m in (os.environ.get('ZU_IMG_MODELS') or 'gemini-nan
 LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
          'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)', 'it': '이탈리아어(Italiano)'}
 MAX_THREADS, MAX_CMTS, MAX_FRIEND_CMTS = 5, 6, 1
+MAX_WORLD_CMTS = 3                                  # 같은 공용 세계관 사람 새 글엔 한 바퀴에 3개까지 댓글
 SPONT_P = 0.25                                      # 친구 새 글에 먼저 댓글 달 확률 (하루 'spont' 한도 안에서)
 CM_RATE = {0: 0.0, 1: 0.4, 2: 1.0, 3: 1.8}          # 캐릭터 설정 '댓글 빈도': 안 함 · 가끔 · 보통 · 자주 (주인에게 다는 건 늘 그대로)
 
@@ -585,6 +586,12 @@ def may_talk(c, st, acc_id, root=None):
     return bool(w) and WORLD_OF.get(acc_id) == w
 
 
+def same_world(c, acc_id):
+    """같은 공용 세계관에 있는 사람 · 캐릭터인지 (유저 계정도 세계관을 고를 수 있음)"""
+    w = c.get('world_id')
+    return bool(w) and acc_id != c.get('account') and WORLD_OF.get(acc_id) == w
+
+
 CHAR_REL = {}                                       # 캐릭터 계정 → 그 캐릭터 설정의 '관계' 글 (서로 아는지 볼 때)
 
 
@@ -769,7 +776,7 @@ def run_char(c, worlds):
             uk = 'spont:' + me if is_char(a) else 'comment'      # 캐릭터가 단 댓글엔 작은 한도로
             if cm.get('account') in own:
                 uk = ''                             # 주인이 단 댓글엔 한도 없이 계속 답글
-            elif random.random() >= cm_rate(c):    # 댓글 빈도를 낮춰 뒀으면 가끔만 답글
+            elif random.random() >= cm_rate(c) * (1.6 if same_world(c, cm.get('account')) else 1):    # 댓글 빈도를 낮춰 뒀으면 가끔만 답글 (같은 세계관 사람은 더 자주)
                 continue
             elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
@@ -801,7 +808,10 @@ def run_char(c, worlds):
                 tagged.append((ts(cm.get('at')), p, cm))
             elif (cm.get('account') in own and ts(cm.get('at')) > seen and cm.get('id') not in replied and p.get('account') != me
                     and (cm.get('reply_to') in myids or mycm)):
-                tagged.append((ts(cm.get('at')), p, cm))     # 주인이 남의 게시물에서 나한테 단 댓글 · 내가 댓글 단 게시물의 새 댓글 → 개수 제한 없이 계속 답글
+                tagged.append((ts(cm.get('at')), p, cm))
+            elif (cm.get('account') != me and same_world(c, cm.get('account')) and ts(cm.get('at')) > seen and cm.get('id') not in replied
+                    and p.get('account') != me and cm.get('reply_to') in myids and len(mycm) < 4):
+                tagged.append((ts(cm.get('at')), p, cm))     # 같은 세계관 사람이 내 댓글에 단 답글 → 대화 이어 감     # 주인이 남의 게시물에서 나한테 단 댓글 · 내가 댓글 단 게시물의 새 댓글 → 개수 제한 없이 계속 답글
     tagged.sort(key=lambda x: x[0])
     for i, (at, p, cm) in enumerate(tagged):
         newest = max(newest, at)
@@ -812,7 +822,7 @@ def run_char(c, worlds):
                 keep_from(x[0].isoformat())
             break
         mine_u = bool(cm) and cm.get('account') in own
-        if not mine_u and random.random() >= cm_rate(c):
+        if not mine_u and random.random() >= cm_rate(c) * (1.6 if cm and same_world(c, cm.get('account')) else 1):
             continue
         if not mine_u and not rpc('zu_use', {'o': o, 'k': 'comment'}):
             break
@@ -843,10 +853,13 @@ def run_char(c, worlds):
         newest = max(newest, ts(p.get('at')))
         pa_ = who(st, p.get('account'))
         bp = bond(c, st, p.get('account'), wd)
-        if is_char(pa_) and (bp or 0) < 10:
-            continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (모르는 캐릭터한테 무턱대고 안 누름)
+        sw = same_world(c, p.get('account'))
+        if is_char(pa_) and (bp or 0) < 10 and not sw:
+            continue                                # 다른 캐릭터 글: 친분이 있을 때만 마음 · 댓글 (같은 세계관이면 괜찮음)
         lp, cp = (1.0, SPONT_P) if bp is None else (0.3 + 0.7 * bp / 100, min(0.6, SPONT_P * bp / 50))   # 친분도 ↑ → 마음 · 댓글 자주
-        cp = min(0.8, cp * cm_rate(c))
+        if sw:
+            lp, cp = max(lp, 0.85), max(cp, 0.6)    # 같은 세계관 사람 (유저 포함) 글엔 자주 마음 · 댓글
+        cp = min(0.95 if sw else 0.8, cp * cm_rate(c))
         if not any(l.get('account') == me for l in p.get('likes') or []) and random.random() < lp:
             acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
         ownp = p.get('account') in own             # 주인 게시물: 꼭 댓글 (한도 · 개수 없이)
@@ -854,7 +867,7 @@ def run_char(c, worlds):
             acts.append({'t': 'like', 'ckey': ck, 'post': p['id']})
         if ownp and any(x.get('account') == me for x in p.get('comments') or []):
             continue
-        if p['id'] not in went and c.get('auto_reply', True) and time.time() < DEADLINE and (ownp or (may_talk(c, st, p.get('account')) and nc < MAX_FRIEND_CMTS and random.random() < cp and rpc('zu_use', {'o': o, 'k': 'spont:' + me}))):
+        if p['id'] not in went and c.get('auto_reply', True) and time.time() < DEADLINE and (ownp or (may_talk(c, st, p.get('account')) and nc < (MAX_WORLD_CMTS if sw else MAX_FRIEND_CMTS) and random.random() < cp and rpc('zu_use', {'o': o, 'k': 'spont:' + me}))):
             nc += 0 if ownp else 1
             a = who(st, p.get('account'))
             q = (bond_note(c, st, p.get('account'), wd) + f"# 친구 {label(a)} 의 새 게시물 ({ago(p.get('at'))} 올림)\n{p.get('text') or '(사진만)'}{(' / 사진: ' + p['photo_desc']) if p.get('photo_desc') else ''}\n\n"
@@ -1021,7 +1034,8 @@ def rest(q):
 def learn(c, st):
     """큰 상태에서 이 캐릭터에 필요한 것만 기억 (다음 바퀴에 '나한테 온 건지' 보려고)"""
     me = c['account']
-    m = MY[me] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': str(c.get('handle') or '').lower()}
+    m = MY[me] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': str(c.get('handle') or '').lower(),
+                  'world': {k for k in WORLD_OF if same_world(c, k)}}
     for a in st.get('accounts') or []:
         if not is_char(a):
             m['own'].add(a['id'])
@@ -1079,7 +1093,7 @@ def who_needs(chars):
         if any(x.get('account') != me and (x.get('post') in m['posts'] or x.get('reply_to') in m['cms'] or (m['h'] and '@' + m['h'] in str(x.get('text') or '').lower())) for x in cms):
             need.add(me)
             continue
-        if any(x.get('account') != me and (x.get('account') in m['fol'] or x.get('account') in m['own']) for x in pos):
+        if any(x.get('account') != me and (x.get('account') in m['fol'] or x.get('account') in m['own'] or x.get('account') in m.get('world', ())) for x in pos):
             need.add(me)
     return need
 
