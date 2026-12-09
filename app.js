@@ -1436,10 +1436,15 @@
         $('#dpQ').oninput = function () { clearTimeout(T); var q = this.value.trim().toLowerCase().replace(/^@/, ''); if (!q) { found = []; return draw(); } T = setTimeout(async function () { try { found = await rpc('zz_search', { q: q }) || []; } catch (e) { found = []; } draw(); }, 280); draw(); };
     }
     function openThread(to) { var c = cur(); if (!c) return; go({ p: 'dmt', me: c.id, to: to }); }
+    var thrSig = '', thrK = '';
     function renderThread(m) {
         var a = acc[view.to] || {}, my = acc[view.me] || {}, k = view.me + ':' + view.to;
         var t = threads().filter(function (x) { return x.me === view.me && x.to === view.to; })[0] || { l: [] };
         if (t.last) dmMarkRead(view.me, view.to, t.last.created_at);
+        var sig = k + '|' + t.l.map(function (d) { return (d.lid || d.id) + (d.pend ? 'p' : '') + (d.tr ? 't' : ''); }).join(',');
+        if (sig === thrSig && $('.dmt', m) && $('#dIn')) return;          // 바뀐 게 없으면 다시 그리지 않음 (8초마다 말풍선이 들썩이던 것)
+        var de = document.scrollingElement || document.documentElement;
+        var stick = thrK !== k || !$('.dmt', m) || innerHeight + de.scrollTop >= de.scrollHeight - 150, keepY = de.scrollTop; thrSig = sig; thrK = k;
         top('<button type="button" class="dm-who" data-prof="' + esc(view.to) + '">' + av(a, 'sm') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'));
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
             var mine = d.from_acc === view.me;
@@ -1447,7 +1452,11 @@
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
             '<div class="dbar"><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();
-        var dmt = $('.dmt'); window.scrollTo(0, document.body.scrollHeight);
+        var dmt = $('.dmt'), toEnd = function () { de.scrollTop = de.scrollHeight; };
+        if (stick) {                                                 // 처음 열 때 · 맨 아래 보고 있을 때만 아래로 (사진이 늦게 떠도 따라감)
+            toEnd(); requestAnimationFrame(toEnd);
+            $$('img', dmt).forEach(function (im) { if (!im.complete) im.addEventListener('load', function () { if (innerHeight + de.scrollTop >= de.scrollHeight - im.offsetHeight - 200) toEnd(); }, { once: true }); });
+        } else de.scrollTop = keepY;
         var send = async function () {
             var v = $('#dIn').value.trim(); if (!v || twice('d|' + view.me + '|' + view.to + '|' + v)) return;
             var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: view.to, text: v, created_at: new Date().toISOString(), pend: 1 };
