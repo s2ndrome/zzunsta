@@ -500,3 +500,8 @@ body[data-view="guide"] {
 
 .bub.dmph, .msg.me .bub.dmph { background: none; border-radius: 18px; width: auto; max-width: min(260px, 72%); line-height: 0; }
 .bub.dmph img { width: auto; max-width: 100%; height: auto; aspect-ratio: auto; object-fit: fill; border-radius: 18px; }
+
+/* 프로필 버튼: 4개여도 한 줄 (글자 줄여서) */
+.pr-btn .pill { flex: 1 1 0; min-width: 0; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; letter-spacing: -.3px; }
+.pr-btn:has(.pill:nth-child(4)) .pill { font-size: 11px; letter-spacing: -.4px; }
+.pr-btn .pill:disabled { font-size: 11px; }

@@ -294,11 +294,18 @@ def rpc(fn, body=None):
 
 
 # ---------------------------------------------------------------- AI
-def gemini(system, prompt):
-    """글 모델 → 응답 글자 (실패하면 '')"""
+def b64img(x):
+    """서버 사진 데이터 → base64 JPEG (data: 앞부분 있으면 뗌)"""
+    x = str(x or '')
+    return x.split(',', 1)[1] if x.startswith('data:') and ',' in x else x
+
+
+def gemini(system, prompt, images=()):
+    """글 모델 → 응답 글자 (실패하면 ''). images: 같이 보여 줄 사진 (base64 JPEG)"""
     if MOCK:
         return mock_text(prompt)
-    body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+    ip = [{'inlineData': {'mimeType': 'image/jpeg', 'data': b64img(x)}} for x in images if x]
+    body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': ip + [{'text': prompt}]}],
             'generationConfig': {'temperature': 0.9, 'maxOutputTokens': 4096, 'responseMimeType': 'application/json'}}
     if not keys():
         err('쓸 수 있는 키 없음')
@@ -709,7 +716,20 @@ def run_char(c, worlds):
                 uk = ''                             # 주인 디엠엔 하루 한도 없이
             elif not rpc('zu_use', {'o': o, 'k': uk}):
                 continue                            # 이 상대와는 오늘 한도 다 함 → 내일 (다른 상대는 계속)
-            hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d['from_acc'] == me else label(them)) + ': ' + (d.get('text') or '(사진)') for d in th)
+            pics, pid = [], {}                       # 상대가 새로 보낸 사진: 직접 보여 줌 (최근 3장)
+            want = [d['image'] for d in th if d.get('image') and d['from_acc'] == other and d in new_in][-3:]
+            if want:
+                try:
+                    m_ = rpc('zu_work_imgs', {'o': o, 'ids': want}) or {}
+                    for x in want:
+                        if m_.get(x):
+                            pics.append(m_[x])
+                            pid[x] = len(pics)
+                except Exception:
+                    err('디엠 사진 못 받음')
+            ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+            hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d['from_acc'] == me else label(them)) + ': ' +
+                             ' '.join(x for x in (ptxt(d), d.get('text') or '') if x) for d in th)
             if 'got' not in mems:
                 try:
                     mems.update(rpc('zu_dm_mem_get', {'a': me}) or {})
@@ -719,12 +739,13 @@ def run_char(c, worlds):
             mem = str(mems.get(other) or '').strip()
             p = (bond_note(c, st, other, wd) +
                  f"# {label(them)} 와(과)의 기억 (지금까지 디엠하며 쌓인 것. 이 사람에 대해 아는 것 · 어떤 사이로 지내 왔는지)\n{mem or '(아직 없음. 처음 디엠하는 사이일 수도 있어)'}\n\n" +
-                 f"# {label(them)} 와(과)의 최근 디엠 (오래된 것부터)\n{hist}\n\n"
+                 f"# {label(them)} 와(과)의 최근 디엠 (오래된 것부터)\n{hist}\n\n" +
+                 (f'# 사진\n{label(them)}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n' if pics else '') +
                  '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지. 기억과 어긋나지 않게.\n'
                  '그리고 mem 에 이 사람과의 기억을 다시 정리해: 기존 기억 + 이번 대화에서 새로 알게 된 것 · 약속 · 있었던 일 · 사이의 변화(가까워짐 · 멀어짐 · 호칭). '
                  '한국어로, 짧은 문장 목록, 600자 안쪽. 실제로 나온 것만, 지어내지 마. 오래되고 덜 중요한 건 빼도 돼.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}], "mem": "- 기억 한 줄\\n- 기억 한 줄"}')
-            r = parse(gemini(sysp, p))
+            r = parse(gemini(sysp, p, pics))
             nm_ = str((r or {}).get('mem') or '').strip()[:2000]
             if r and nm_ and nm_ != mem:
                 try:
