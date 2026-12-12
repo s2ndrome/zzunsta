@@ -612,7 +612,7 @@
     function postMenu(pid) {
         sheet('게시물', '<div class="page"><div class="grp"><button type="button" class="row danger" id="pDel"><span class="rt"><b>삭제</b></span></button></div></div>');
         $('#pDel').onclick = async function () {
-            if (!confirm('이 게시물을 지울까요?')) return;
+            if (!(await ask('이 게시물을 지울까요?'))) return;
             closeSheet();
             try { await act([{ t: 'del_post', lid: pid }]); toast('지웠어요'); if (view.p === 'post') goBack(); } catch (e) { toast('못 지웠어요'); }
             load(true);
@@ -658,7 +658,7 @@
             paintImgs($('#sheet') || document);
             $$('#sheet [data-prof]').forEach(function (x) { x.onclick = function () { closeSheet(); go({ p: 'prof', id: x.dataset.prof }); }; });
         }; });
-        $$('[data-cdel]', m).forEach(function (b) { b.onclick = async function () { if (!confirm('댓글을 지울까요?')) return; try { await act([{ t: 'del_comment', lid: b.dataset.cdel }]); } catch (e) { toast('못 지웠어요'); } load(true); }; });
+        $$('[data-cdel]', m).forEach(function (b) { b.onclick = async function () { if (!(await ask('댓글을 지울까요?'))) return; try { await act([{ t: 'del_comment', lid: b.dataset.cdel }]); } catch (e) { toast('못 지웠어요'); } load(true); }; });
         if ($('#rtoX')) $('#rtoX').onclick = function () { replyTo = null; render(); };
         var send = async function () {
             var v = $('#cIn').value.trim(), c = cur(); if (!v || !c || twice('c|' + p.id + '|' + c.id + '|' + v)) return;
@@ -744,7 +744,7 @@
         if (imgReq) pollImg();
         $('#nGo').onclick = async function () {
             var t = $('#nTx').value.trim(); if (!t && !newImg) return toast(imgReq ? 'AI 사진을 아직 그리는 중이에요' : '사진이나 글을 넣어 주세요'); if (this.disabled) return;
-            if (imgReq && !confirm('AI 사진을 아직 그리는 중이에요. 사진 없이 올릴까요?')) return;
+            if (imgReq && !(await ask('AI 사진을 아직 그리는 중이에요. 사진 없이 올릴까요?'))) return;
             this.disabled = true;
             try { await act([{ t: 'post', ckey: c.ckey, lid: uid(), text: t, image: newImg || undefined }]); newImg = ''; newTxt = ''; imgReq = null; toast('올렸어요'); tab('home'); load(true); }
             catch (e) { this.disabled = false; toast('못 올렸어요. 잠시 뒤 다시 해 주세요', 2200); }
@@ -782,7 +782,7 @@
     async function followToggle(id) {
         var c = cur(), r = relOf(id); if (!c) return;
         if (r) {
-            if (!confirm(r === 'ok' ? '팔로우를 취소할까요? (내 다른 계정으로 한 팔로우도 같이 취소돼요)' : '요청을 취소할까요?')) return;
+            if (!(await ask(r === 'ok' ? '팔로우를 취소할까요? (내 다른 계정으로 한 팔로우도 같이 취소돼요)' : '요청을 취소할까요?'))) return;
             var by = ((st && st.follows) || []).filter(function (f) { return f.followee === id && mineId(f.follower); }).map(function (f) { return acc[f.follower]; }).filter(Boolean);
             if (!by.length) by = [c];
             try { await act(by.map(function (a) { return { t: 'unfollow', ckey: a.ckey, to: id }; })); } catch (e) { toast('못 했어요'); }
@@ -944,12 +944,12 @@
         $('[data-report]', m).onclick = reportSheet;
         $('#guideB').onclick = guideSheet;
         var cl = $('[data-claim]', m); if (cl) cl.onclick = async function () {
-            if (!confirm('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요')) return;
+            if (!(await ask('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요'))) return;
             try { var ok = await rpc('zu_admin_claim', {}); adm = { admin: !!ok, none: false }; toast(ok ? '관리자로 등록했어요' : '이미 다른 관리자가 있어요', 2200); render(); } catch (e) { toast('못 했어요', 2000); }
         };
         $$('[data-mk]', m).forEach(function (b) { b.onclick = function () { mkAcc(b.dataset.mk); }; });
         var dl = $('[data-del]', m); if (dl) dl.onclick = async function () {
-            if (!confirm('@' + c.handle + ' 를 지울까요? 게시물 · 댓글 · 디엠도 모두 지워지고 되돌릴 수 없어요')) return;
+            if (!(await ask('@' + c.handle + ' 를 지울까요? 게시물 · 댓글 · 디엠도 모두 지워지고 되돌릴 수 없어요'))) return;
             if (prompt('지우려면 사용자 이름(' + c.handle + ')을 똑같이 적어 주세요') !== c.handle) return toast('이름이 달라서 안 지웠어요');
             try { await act([{ t: 'acc_del', ckey: c.ckey }]); keep('zu_cur', null); if (isChar(c)) charCfg = null; await load(true); toast('지웠어요'); }
             catch (e) { toast('못 지웠어요', 2000); }
@@ -1131,7 +1131,7 @@
                 '<label class="fld"><span>프로필</span><textarea id="pfP' + i + '" rows="4" maxlength="8000" placeholder="직업 · 성격 · 말투 · 이 세계에서의 위치">' + esc(x.prof || '') + '</textarea></label>' +
                 '<label class="fld"><span>호칭 (이 사람이 남을 부르는 말)</span><textarea id="pfC' + i + '" rows="3" maxlength="800" placeholder="한 줄에 하나씩&#10;@아이디 : 오빠&#10;@아이디 : 야, 꼬맹이">' + esc(x.calls || '') + '</textarea></label>';
             pfBox.appendChild(d); orgFill();
-            d.querySelector('.pf-x').onclick = function () { if (($('#pfH' + i).value + $('#pfP' + i).value).trim() && !confirm('이 프로필을 뺄까요?')) return; d.remove(); };
+            d.querySelector('.pf-x').onclick = async function () { if (($('#pfH' + i).value + $('#pfP' + i).value).trim() && !(await ask('이 프로필을 뺄까요?'))) return; d.remove(); };
             atMention($('#pfC' + i));
             return d;
         };
@@ -1173,7 +1173,7 @@
             catch (e) { this.disabled = false; toast('저장을 못 했어요. 서버 규칙(schema.sql)이 옛날 버전이에요. Supabase SQL Editor 에서 schema.sql 을 다시 실행해 주세요', 4000); }
         };
         var d = $('#wDel'); if (d) d.onclick = async function () {
-            if (!confirm('\'' + w.name + '\' 세계관을 지울까요?')) return;
+            if (!(await ask('\'' + w.name + '\' 세계관을 지울까요?'))) return;
             try { await rpc('zu_world_del', { wid: w.id }); await loadWorlds(); toast('지웠어요'); goBack(); } catch (e) { toast('못 지웠어요', 2000); }
         };
     }
@@ -1344,7 +1344,7 @@
             toast('버텍스 JSON 을 등록했어요. 모델을 골라 보세요', 2200); render();
         };
         if ($('#keyDel')) $('#keyDel').onclick = async function () {
-            if (!confirm('내 AI 키를 지울까요? 다시 공용 키로 움직여요.')) return;
+            if (!(await ask('내 AI 키를 지울까요? 다시 공용 키로 움직여요.'))) return;
             try { await rpc('zu_key_set', { k: '' }); aiCfg = null; if (charCfg) charCfg.has_key = false; keep('zu_mlist', null); toast('지웠어요'); render(); } catch (e) { toast('못 지웠어요'); }
         };
     }
@@ -1521,7 +1521,7 @@
         $$('[data-prof]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); go({ p: 'prof', id: b.dataset.prof }); }; });
         $$('[data-dmto]').forEach(function (b) { b.onclick = function () { openThread(b.dataset.dmto); }; });
         $$('[data-accs]').forEach(function (b) { b.onclick = accSheet; });
-        $$('[data-logout]').forEach(function (b) { b.onclick = function () { if (!confirm('로그아웃할까요?')) return; sessSave(null); st = null; keep('zu_cur', null); keep('zu_adm', null); adm = null; view = { p: 'home' }; stack = []; render(); }; });
+        $$('[data-logout]').forEach(function (b) { b.onclick = async function () { if (!(await ask('로그아웃할까요?'))) return; sessSave(null); st = null; keep('zu_cur', null); keep('zu_adm', null); adm = null; view = { p: 'home' }; stack = []; render(); }; });
     }
     // 캐릭터에게 지금 게시물 부탁하기 (다음 일꾼 차례에 올라옴)
     function askState() {
@@ -1553,6 +1553,18 @@
         };
     }
     function sheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; paintImgs($('#sheetBody')); }
+    function ask(msg) {                       // 확인 창 (아이폰 홈 화면 앱에서 confirm() 이 막히는 일이 있어 앱 안에서 그림)
+        return new Promise(function (done) {
+            var d = document.createElement('div'); d.className = 'ask';
+            d.innerHTML = '<div class="ask-card"><p></p><div class="ask-b"><button type="button" class="ask-no">취소</button><button type="button" class="ask-ok">확인</button></div></div>';
+            d.querySelector('p').textContent = msg;
+            var end = function (v) { d.remove(); done(v); };
+            d.querySelector('.ask-no').onclick = function () { end(false); };
+            d.querySelector('.ask-ok').onclick = function () { end(true); };
+            d.onclick = function (e) { if (e.target === d) end(false); };
+            document.body.appendChild(d);
+        });
+    }
     function closeSheet() { $('#sheet').hidden = true; }
     $('#sheetClose').innerHTML = ic('x');
     $('#sheetClose').onclick = closeSheet;

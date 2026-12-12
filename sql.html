@@ -13,7 +13,7 @@ textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px
 </style></head><body><div class="w">
 <h1>Supabase SQL</h1>
 <p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
-<p class="ver" id="ver">버전: 12월 09일 17:57 · 새 기능: t · cotalk 세계관 댓글 · 댓글 마음 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
+<p class="ver" id="ver">버전: 12월 12일 13:53 · 새 기능: 오래된 게시물 안 사라짐 · 댓글 마음 · 댓글 마음 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
 <button id="cp">SQL 전체 복사</button>
 <textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
 -- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
@@ -284,8 +284,13 @@ begin
     order by d.created_at desc limit 400),
   ps as (
     select p.* from posts p where post_vis(o, p.id)
-      and (p.created_at &gt; since or exists (select 1 from comments c where c.post = p.id and c.created_at &gt; since))
-    order by p.created_at desc limit 150),
+      and p.id in (                                  -- 최신 150개 + 내 게시물 전부(300까지) + 계정마다 최근 12개 (오래된 내 글 · 프로필이 안 비게)
+        (select x.id from posts x where post_vis(o, x.id)
+           and (x.created_at &gt; since or exists (select 1 from comments c where c.post = x.id and c.created_at &gt; since))
+         order by x.created_at desc limit 150)
+        union (select x.id from posts x where x.owner = o order by x.created_at desc limit 300)
+        union (select z.id from (select x.id, row_number() over (partition by x.account order by x.created_at desc) rn from posts x) z where z.rn &lt;= 12))
+    order by p.created_at desc limit 700),
   ppl as (
     select a.* from accounts a where a.owner &lt;&gt; o and (a.owner = any(r)
       or a.id in (select follower from fol union select followee from fol union select from_acc from dm union select to_acc from dm
