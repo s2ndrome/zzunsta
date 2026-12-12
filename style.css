@@ -497,3 +497,6 @@ body[data-view="guide"] {
 
 .dbar .dpic { flex: none; width: 36px; height: 40px; display: grid; place-items: center; color: var(--fg); cursor: pointer; }
 .dbar .dpic .ic-s { width: 24px; height: 24px; }
+
+.bub.pic, .msg.me .bub.pic { background: none; border-radius: 18px; width: 62%; max-width: 260px; }
+.bub.pic img { width: 100%; height: auto; border-radius: 18px; }
