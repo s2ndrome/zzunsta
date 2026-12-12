@@ -1492,7 +1492,7 @@
             var mine = d.from_acc === view.me;
             return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
-            '<div class="dbar"><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
+            '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();
         var dmt = $('.dmt'), toEnd = function () { de.scrollTop = de.scrollHeight; };
         if (stick) {                                                 // 처음 열 때 · 맨 아래 보고 있을 때만 아래로 (사진이 늦게 떠도 따라감)
@@ -1507,6 +1507,15 @@
             load(true);
         };
         $('#dGo').onclick = send; $('#dIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) send(); };
+        $('#dPic').onchange = async function () {                     // 사진 보내기 (줄여서)
+            var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+            var img = ''; try { img = await shrink(f, 1440); } catch (e) {}
+            if (!img) return toast('사진을 못 읽었어요');
+            var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: view.to, text: '(사진 보내는 중…)', created_at: new Date().toISOString(), pend: 1 };
+            dmLocal.push(d); render();
+            try { await act([{ t: 'dm', ckey: my.ckey, to: view.to, text: '', image: img, lid: lid }]); } catch (e) { toast('사진을 못 보냈어요', 2000); }
+            load(true);
+        };
         void dmt;
     }
 

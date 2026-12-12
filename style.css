@@ -494,3 +494,6 @@ body[data-view="guide"] {
 .ask-b { display: flex; border-top: .5px solid var(--line, #dbdbdb); }
 .ask-b button { flex: 1; padding: 13px 0; font-size: 15px; background: none; border: 0; color: inherit; }
 .ask-b .ask-ok { color: var(--red, #ed4956); font-weight: 700; border-left: .5px solid var(--line, #dbdbdb); }
+
+.dbar .dpic { flex: none; width: 36px; height: 40px; display: grid; place-items: center; color: var(--fg); cursor: pointer; }
+.dbar .dpic .ic-s { width: 24px; height: 24px; }
