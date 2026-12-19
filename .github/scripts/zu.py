@@ -37,6 +37,8 @@ SPONT_P = 0.25                                      # 친구 새 글에 먼저 �
 CM_RATE = {0: 0.0, 1: 0.4, 2: 1.0, 3: 1.8}          # 캐릭터 설정 '댓글 빈도': 안 함 · 가끔 · 보통 · 자주 (주인에게 다는 건 늘 그대로)
 
 
+GRP_BOT_MAX = 8          # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼
+
 def cm_rate(c):
     try:
         return CM_RATE.get(int(c.get('cm_rate', 2)), 1.0)
@@ -782,16 +784,18 @@ def run_char(c, worlds):
             for d in new:
                 newest = max(newest, ts(d.get('created_at')))
             th = gl[-20:]
-            if th[-1].get('from_acc') == me or (len(th) >= 4 and all(d.get('bot') for d in th[-4:])):
-                continue                            # 캐릭터끼리만 계속 주고받으면 멈춤 (사람이 말하면 다시)
+            tail = 0
+            for d in reversed(th):
+                if not d.get('bot'):
+                    break
+                tail += 1
+            if th[-1].get('from_acc') == me or tail >= GRP_BOT_MAX:
+                continue                            # 캐릭터끼리 너무 오래 주고받으면 쉼 (사람이 말하면 다시)
             called = any(gtag.search(d.get('text') or '') or (len(nm) >= 2 and nm in (d.get('text') or '')) for d in new)
             from_own = any(d.get('from_acc') in own for d in new)
             human = any(not is_char(who(st, d.get('from_acc'))) for d in new)
             others = [x for x in g.get('members') or [] if x != me and is_char(who(st, x))]
-            pr = 1.0 if called or from_own else (0.8 if human else 0.3) / (1 + 0.5 * len(others))
-            if random.random() >= pr:
-                continue                            # 이번엔 안 끼어듦 (방에 캐릭터가 많을수록 덜)
-            uk = '' if from_own or called and human else ('reply:g' + str(g['id'])[:8] + ':' + me if human else 'spont:' + me)
+            uk = '' if from_own or called and human else 'reply:g' + str(g['id'])[:8] + ':' + me     # 방에 새 말이 오면 바로 답함 (캐릭터끼리도)
             if uk and not rpc('zu_use', {'o': o, 'k': uk}):
                 continue
             pics, pid = [], {}
@@ -814,7 +818,7 @@ def run_char(c, worlds):
                  f"# 최근 대화 (오래된 것부터)\n{hist}\n\n" +
                  (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
                  '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선 1~2개, 하나는 한두 문장까지. '
-                 '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 너를 부르지 않았고 굳이 할 말이 없으면 msgs 를 빈 배열로.\n'
+                 '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. 같은 말 되풀이는 하지 마.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
             r = parse(gemini(sysp, q, pics))
             n0 = len(acts)
