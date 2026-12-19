@@ -45,6 +45,16 @@ def sfw(text):
     return '\n'.join(x for x in str(text or '').split('\n') if not SFW_RX.search(x))
 
 
+def too_similar(a, olds, cut=0.6):
+    """새 말이 예전 말과 거의 같으면 True (공백 · 문장부호 빼고 비교)"""
+    import difflib
+    n = lambda x: re.sub(r'[\s.,!?~…·ㅋㅎㅠㅜ]+', '', str(x or ''))
+    a = n(a)
+    if len(a) < 4:
+        return False
+    return any(o and (a == o or a in o or difflib.SequenceMatcher(None, a, o).ratio() >= cut) for o in (n(x) for x in olds))
+
+
 GRP_BOT_MAX = 8          # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼
 
 def cm_rate(c):
@@ -824,17 +834,23 @@ def run_char(c, worlds):
             bn = ''.join(bond_note(c, st, x, wd).replace('이 사람', label(who(st, x))) for x in list(dict.fromkeys(d.get('from_acc') for d in new))[:3])
             q = (bn + f"# 단체 디엠방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n같이 있는 사람: {', '.join(label(a) for a in mem)}\n\n"
                  f"# 최근 대화 (오래된 것부터)\n{hist}\n\n" +
+                 (('# 네가 최근에 한 말 (이거랑 같거나 비슷한 말 · 표현은 절대 다시 쓰지 마)\n' + '\n'.join('- ' + str(d.get('text') or '')[:200] for d in gl if d.get('from_acc') == me and d.get('text'))[-2400:] + '\n\n') if any(d.get('from_acc') == me and d.get('text') for d in gl) else '') +
                  (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 이모티콘이라고 표시된 건 귀여운 그림 이모티콘이야 (실제 사진이 아님). 몸 · 옷 · 노출 얘기로 받아들이지 말고 기분 표현으로만 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
                  '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선 1~2개, 하나는 한두 문장까지. '
                  'nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다. '
                  '단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마. '
-                 '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. 같은 말 되풀이는 하지 마.\n'
+                 '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. '
+                 '똑같은 말 · 비슷한 말 반복 금지: 너나 다른 사람이 이 방에서 이미 한 말, 같은 표현 · 같은 말버릇 · 같은 농담 · 같은 내용을 다시 쓰지 마. 매번 새로운 내용 · 다른 표현으로.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
             r = parse(gemini(sfw(sysp), q, pics))          # 단체방엔 수위(NSFW) 지침 줄은 빼고
             n0 = len(acts)
+            said = [str(d.get('text') or '') for d in gl[-40:] if d.get('text')]
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]
+                if t and too_similar(t, said):
+                    continue                        # 이미 나온 말과 비슷하면 버림
                 if t:
+                    said.append(t)
                     acts.append({'t': 'gdm', 'ckey': ck, 'grp': g['id'], 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('g')})
             if len(acts) > n0:
                 acts[n0]['_u'] = [uk] if uk else []
