@@ -763,7 +763,8 @@ def run_char(c, worlds):
                  f"# {label(them)} 와(과)의 기억 (지금까지 디엠하며 쌓인 것. 이 사람에 대해 아는 것 · 어떤 사이로 지내 왔는지)\n{mem or '(아직 없음. 처음 디엠하는 사이일 수도 있어)'}\n\n" +
                  f"# {label(them)} 와(과)의 최근 디엠 (오래된 것부터)\n{hist}\n\n" +
                  (f'# 사진\n{label(them)}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 이모티콘이라고 표시된 건 귀여운 그림 이모티콘이야 (실제 사진이 아님). 몸 · 옷 · 노출 얘기로 받아들이지 말고 기분 표현으로만 반응해. 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n' if pics else '') +
-                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지. 기억과 어긋나지 않게.\n'
+                 '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지. 기억과 어긋나지 않게.\n' +
+                 ('사진을 보낼 수 있어: text 를 통째로 (사진: 무엇이 찍힌 사진인지 구체적으로) 로 쓰면 진짜 사진으로 그려져 보내져. 상대가 사진을 보내 달라고 하면 꼭 보내 주고, 그 밖엔 보여 주고 싶을 때만, 한 번에 1장.\n' if c.get('auto_img') else '') +
                  '그리고 mem 에 이 사람과의 기억을 다시 정리해: 기존 기억 + 이번 대화에서 새로 알게 된 것 · 약속 · 있었던 일 · 사이의 변화(가까워짐 · 멀어짐 · 호칭). '
                  '한국어로, 짧은 문장 목록, 600자 안쪽. 실제로 나온 것만, 지어내지 마. 오래되고 덜 중요한 건 빼도 돼.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}], "mem": "- 기억 한 줄\\n- 기억 한 줄"}')
@@ -778,12 +779,27 @@ def run_char(c, worlds):
             if not r:
                 keep_from(first_in(other))
             n0 = len(acts)
+            d_pic = False
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]
+                pm = GPHOTO.fullmatch(t)
+                if pm:                              # (사진: …) → 진짜 사진 (사진 자동 그리기를 켰고 한도 안일 때, 한 번에 1장)
+                    desc = pm.group(1).strip()[:300]
+                    if d_pic or not c.get('auto_img') or not rpc('zu_use', {'o': o, 'k': 'img'}):
+                        continue
+                    d_pic = True
+                    nm1 = str(c.get('name') or '').strip()
+                    person = bool(GPERSON.search(desc)) or (len(nm1) >= 2 and nm1 in desc)
+                    di = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person, look_refs() if person else ())
+                    if not di:
+                        unuse(o, 'img')
+                        continue
+                    acts.append({'t': 'dm', 'ckey': ck, 'to': other, 'text': '', 'image': di, 'lid': lid('d'), '_u': ['img']})
+                    continue
                 if t:
                     acts.append({'t': 'dm', 'ckey': ck, 'to': other, 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('d')})
             if len(acts) > n0:
-                acts[n0]['_u'] = [uk] if uk else []     # 말풍선 여러 개여도 한 번만
+                acts[n0]['_u'] = ([uk] if uk else []) + list(acts[n0].get('_u') or [])     # 말풍선 여러 개여도 한 번만
             elif uk:
                 unuse(o, uk)
             if not r:
