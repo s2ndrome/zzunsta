@@ -1598,8 +1598,9 @@
         };
         $('#dAim').onclick = function () { gAiImg(g, my); };
     }
-    function gAiImg(g, my) {             // 단체방에 AI 사진: 그려 달라고 부탁 → 다 되면 방에 바로 보냄 (다른 화면에 가 있어도)
-        sheet('AI로 사진 만들기', '<div class="page"><p class="desc">어떤 사진인지 적어 주세요. 내 AI 키로 그려요. 보통 1~2분 걸리고, 다 되면 이 단체방에 바로 올라가요.</p>' +
+    function gAiImg(g, my, to) {         // 단체방 · 1:1 디엠에 AI 사진: 그려 달라고 부탁 → 다 되면 방에 바로 보냄 (다른 화면에 가 있어도). to 가 있으면 1:1 디엠
+        var where = to ? '디엠' : '단체방';
+        sheet('AI로 사진 만들기', '<div class="page"><p class="desc">어떤 사진인지 적어 주세요. 내 AI 키로 그려요. 보통 1~2분 걸리고, 다 되면 이 ' + where + '에 바로 올라가요.</p>' +
             '<div class="grp"><label class="fld"><textarea id="gaP" rows="4" maxlength="600" placeholder="예: 다 같이 먹던 떡볶이, 필름 사진 느낌"></textarea></label></div>' +
             '<button type="button" class="pill pri wide" id="gaGo">그리기</button></div>');
         var ta = $('#gaP'); ta.focus();
@@ -1609,13 +1610,13 @@
             var id;
             try { id = await rpc('zu_img_ask', { p: v, r: '1:1' }); }
             catch (e) { this.disabled = false; return toast(/busy/.test(e.detail || '') ? '이미 그리는 중인 사진이 많아요. 조금 뒤에 해 주세요' : /no key/.test(e.detail || '') ? '내 AI 키를 등록한 사람만 쓸 수 있어요' : '못 부탁했어요. 잠시 뒤 다시 해 주세요', 2600); }
-            closeSheet(); toast('그리는 중이에요. 다 되면 단체방에 올라가요', 2400);
+            closeSheet(); toast('그리는 중이에요. 다 되면 ' + where + '에 올라가요', 2400);
             var t0 = Date.now();
             var poll = async function () {
                 var r = null; try { r = await rpc('zu_img_get', { rid: id }); } catch (e) {}
                 if (r && r.status === 'ok' && r.data) {
                     var lid = uid();
-                    try { await act([{ t: 'gdm', ckey: my.ckey, grp: g.id, text: '', image: r.data, lid: lid }]); toast('AI 사진을 단체방에 보냈어요', 2000); } catch (e) { toast('사진을 못 보냈어요', 2000); }
+                    try { await act([to ? { t: 'dm', ckey: my.ckey, to: to, text: '', image: r.data, lid: lid } : { t: 'gdm', ckey: my.ckey, grp: g.id, text: '', image: r.data, lid: lid }]); toast('AI 사진을 ' + where + '에 보냈어요', 2000); } catch (e) { toast('사진을 못 보냈어요', 2000); }
                     return load(true);
                 }
                 if (r && r.status === 'fail') return toast('사진을 못 그렸어요. 문장을 바꿔서 다시 해 보세요', 2600);
@@ -1660,7 +1661,7 @@
             var mine = d.from_acc === view.me;
             return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub' + (d.image && !d.text ? (/^stk/.test(d.lid || '') ? ' dmstk' : ' dmph') : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
-            '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
+            '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><button type="button" class="dpic" id="dAim" aria-label="AI로 사진 만들기">' + ic('spark') + '</button><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();
         var dmt = $('.dmt'), toEnd = function () { de.scrollTop = de.scrollHeight; };
         if (stick) {                                                 // 처음 열 때 · 맨 아래 보고 있을 때만 아래로 (사진이 늦게 떠도 따라감)
@@ -1675,6 +1676,7 @@
             load(true);
         };
         $('#dGo').onclick = send; $('#dIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) send(); };
+        $('#dAim').onclick = function () { gAiImg(null, my, view.to); };
         $('#dPic').onchange = async function () {                     // 사진 보내기 (줄여서)
             var f = this.files && this.files[0]; this.value = ''; if (!f) return;
             var img = ''; try { img = await shrink(f, 1440); } catch (e) {}
