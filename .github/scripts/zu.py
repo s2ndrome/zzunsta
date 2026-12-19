@@ -55,6 +55,8 @@ def too_similar(a, olds, cut=0.6):
     return any(o and (a == o or a in o or difflib.SequenceMatcher(None, a, o).ratio() >= cut) for o in (n(x) for x in olds))
 
 
+GPHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
+GPERSON = re.compile(r'셀카|셀피|selfie|거울|내\s*얼굴|내\s*모습|찍어\s*준|찍어줬|나\s*(?:사진|모습)|전신|옷\s*입은|코디|오늘\s*의\s*나', re.I)
 GRP_BOT_MAX = 8          # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼
 
 def cm_rate(c):
@@ -841,19 +843,34 @@ def run_char(c, worlds):
                  '단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마. '
                  '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. '
                  '똑같은 말 · 비슷한 말 반복 금지: 너나 다른 사람이 이 방에서 이미 한 말, 같은 표현 · 같은 말버릇 · 같은 농담 · 같은 내용을 다시 쓰지 마. 매번 새로운 내용 · 다른 표현으로.\n'
+                 + ('사진을 보낼 수 있어: text 를 통째로 (사진: 무엇이 찍힌 사진인지 구체적으로) 로 쓰면 진짜 사진으로 그려져 올라가. 누가 보내 달라고 하거나 보여 주고 싶을 때만, 한 번에 1장.\n' if c.get('auto_img') else '') +
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
             r = parse(gemini(sfw(sysp), q, pics))          # 단체방엔 수위(NSFW) 지침 줄은 빼고
             n0 = len(acts)
             said = [str(d.get('text') or '') for d in gl[-40:] if d.get('text')]
+            g_pic = False
             for m in ((r or {}).get('msgs') or [])[:8]:
                 t = str(m.get('text') or '').strip()[:2000]
+                pm = GPHOTO.fullmatch(t)
+                if pm:                              # (사진: …) → 진짜 사진 (사진 자동 그리기를 켰고 한도 안일 때, 한 번에 1장)
+                    desc = pm.group(1).strip()[:300]
+                    if g_pic or not c.get('auto_img') or not rpc('zu_use', {'o': o, 'k': 'img'}):
+                        continue
+                    g_pic = True
+                    person = bool(GPERSON.search(desc)) or (len(nm) >= 2 and nm in desc)
+                    gi = gemini_img(desc, str(c.get('look') or '').strip()[:2000], person, look_refs() if person else ())
+                    if not gi:
+                        unuse(o, 'img')
+                        continue
+                    acts.append({'t': 'gdm', 'ckey': ck, 'grp': g['id'], 'text': '', 'image': gi, 'lid': lid('g'), '_u': ['img']})
+                    continue
                 if t and too_similar(t, said):
                     continue                        # 이미 나온 말과 비슷하면 버림
                 if t:
                     said.append(t)
                     acts.append({'t': 'gdm', 'ckey': ck, 'grp': g['id'], 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('g')})
             if len(acts) > n0:
-                acts[n0]['_u'] = [uk] if uk else []
+                acts[n0]['_u'] = ([uk] if uk else []) + list(acts[n0].get('_u') or [])
             elif uk:
                 unuse(o, uk)
             if r is None:
