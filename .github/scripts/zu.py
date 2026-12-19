@@ -836,7 +836,7 @@ def run_char(c, worlds):
                  f"# 최근 대화 (오래된 것부터)\n{hist}\n\n" +
                  (('# 네가 최근에 한 말 (이거랑 같거나 비슷한 말 · 표현은 절대 다시 쓰지 마)\n' + '\n'.join('- ' + str(d.get('text') or '')[:200] for d in gl if d.get('from_acc') == me and d.get('text'))[-2400:] + '\n\n') if any(d.get('from_acc') == me and d.get('text') for d in gl) else '') +
                  (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 이모티콘이라고 표시된 건 귀여운 그림 이모티콘이야 (실제 사진이 아님). 몸 · 옷 · 노출 얘기로 받아들이지 말고 기분 표현으로만 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
-                 '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선 1~2개, 하나는 한두 문장까지. '
+                 '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선은 한 번에 1~8개 (흐름에 맞게 개수는 그때그때 다르게), 하나는 한두 문장까지. '
                  'nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다. '
                  '단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마. '
                  '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. '
@@ -845,7 +845,7 @@ def run_char(c, worlds):
             r = parse(gemini(sfw(sysp), q, pics))          # 단체방엔 수위(NSFW) 지침 줄은 빼고
             n0 = len(acts)
             said = [str(d.get('text') or '') for d in gl[-40:] if d.get('text')]
-            for m in (r or {}).get('msgs') or []:
+            for m in ((r or {}).get('msgs') or [])[:8]:
                 t = str(m.get('text') or '').strip()[:2000]
                 if t and too_similar(t, said):
                     continue                        # 이미 나온 말과 비슷하면 버림
