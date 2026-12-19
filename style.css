@@ -523,3 +523,7 @@ body[data-view="guide"] {
 .gi { padding: 6px 0 16px; } .gi .fld { display: block; margin: 0 16px; }
 .gi-b { display: flex; gap: 8px; margin: 10px 16px 4px; }
 .gi-out { display: flex; align-items: center; gap: 4px; margin: 14px 16px 0; color: var(--red); }
+
+/* 디엠 이모티콘 (t · cotalk 에서 보낸 것): 작게 · 말풍선 없이 */
+.bub.dmstk, .msg.me .bub.dmstk { background: none; padding: 0; width: auto; line-height: 0; }
+.bub.dmstk img { width: 120px; height: 120px; max-width: 120px; object-fit: contain; border-radius: 0; }

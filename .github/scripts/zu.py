@@ -37,6 +37,14 @@ SPONT_P = 0.25                                      # 친구 새 글에 먼저 �
 CM_RATE = {0: 0.0, 1: 0.4, 2: 1.0, 3: 1.8}          # 캐릭터 설정 '댓글 빈도': 안 함 · 가끔 · 보통 · 자주 (주인에게 다는 건 늘 그대로)
 
 
+SFW_RX = re.compile(r'nsfw|19\s*금|18\s*금|성인|수위|야한|야하게|음란|성적|성행위|섹스|섹시|스킨십|신음|노출|explicit|sexual|smut|lewd|erotic|r-?18', re.I)
+
+
+def sfw(text):
+    """단체방용: 설정 글에서 수위(NSFW) 지침이 든 줄은 뺌"""
+    return '\n'.join(x for x in str(text or '').split('\n') if not SFW_RX.search(x))
+
+
 GRP_BOT_MAX = 8          # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼
 
 def cm_rate(c):
@@ -306,7 +314,7 @@ def gemini(system, prompt, images=()):
     """글 모델 → 응답 글자 (실패하면 ''). images: 같이 보여 줄 사진 (base64 JPEG)"""
     if MOCK:
         return mock_text(prompt)
-    ip = [{'inlineData': {'mimeType': 'image/jpeg', 'data': b64img(x)}} for x in images if x]
+    ip = [{'inlineData': {'mimeType': 'image/png' if b64img(x).startswith('iVBOR') else 'image/jpeg', 'data': b64img(x)}} for x in images if x]
     body = {'systemInstruction': {'parts': [{'text': system}]}, 'contents': [{'role': 'user', 'parts': ip + [{'text': prompt}]}],
             'generationConfig': {'temperature': 0.9, 'maxOutputTokens': 4096, 'responseMimeType': 'application/json'}}
     if not keys():
@@ -729,7 +737,7 @@ def run_char(c, worlds):
                             pid[x] = len(pics)
                 except Exception:
                     err('디엠 사진 못 받음')
-            ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+            ptxt = lambda d: ((f"(이모티콘 {pid[d['image']]}번 · 그림 이모티콘)" if d.get('image') in pid else '(이모티콘)') if str(d.get('lid') or '').startswith('stk') else (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)')) if d.get('image') else ''
             hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d['from_acc'] == me else label(them)) + ': ' +
                              ' '.join(x for x in (ptxt(d), d.get('text') or '') if x) for d in th)
             if 'got' not in mems:
@@ -742,7 +750,7 @@ def run_char(c, worlds):
             p = (bond_note(c, st, other, wd) +
                  f"# {label(them)} 와(과)의 기억 (지금까지 디엠하며 쌓인 것. 이 사람에 대해 아는 것 · 어떤 사이로 지내 왔는지)\n{mem or '(아직 없음. 처음 디엠하는 사이일 수도 있어)'}\n\n" +
                  f"# {label(them)} 와(과)의 최근 디엠 (오래된 것부터)\n{hist}\n\n" +
-                 (f'# 사진\n{label(them)}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n' if pics else '') +
+                 (f'# 사진\n{label(them)}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 이모티콘이라고 표시된 건 귀여운 그림 이모티콘이야 (실제 사진이 아님). 몸 · 옷 · 노출 얘기로 받아들이지 말고 기분 표현으로만 반응해. 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n' if pics else '') +
                  '# 할 일\n상대의 마지막 메시지들에 디엠으로 짧게 답장해. 말풍선 1~2개, 하나는 한두 문장까지. 기억과 어긋나지 않게.\n'
                  '그리고 mem 에 이 사람과의 기억을 다시 정리해: 기존 기억 + 이번 대화에서 새로 알게 된 것 · 약속 · 있었던 일 · 사이의 변화(가까워짐 · 멀어짐 · 호칭). '
                  '한국어로, 짧은 문장 목록, 600자 안쪽. 실제로 나온 것만, 지어내지 마. 오래되고 덜 중요한 건 빼도 돼.\n'
@@ -809,19 +817,20 @@ def run_char(c, worlds):
                             pid[x] = len(pics)
                 except Exception:
                     err('단체방 사진 못 받음')
-            ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+            ptxt = lambda d: ((f"(이모티콘 {pid[d['image']]}번 · 그림 이모티콘)" if d.get('image') in pid else '(이모티콘)') if str(d.get('lid') or '').startswith('stk') else (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)')) if d.get('image') else ''
             mem = [who(st, x) for x in g.get('members') or [] if x != me]
             hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d.get('from_acc') == me else label(who(st, d.get('from_acc')))) + ': ' +
                              ' '.join(x for x in (ptxt(d), d.get('text') or '') if x) for d in th)
             bn = ''.join(bond_note(c, st, x, wd).replace('이 사람', label(who(st, x))) for x in list(dict.fromkeys(d.get('from_acc') for d in new))[:3])
             q = (bn + f"# 단체 디엠방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n같이 있는 사람: {', '.join(label(a) for a in mem)}\n\n"
                  f"# 최근 대화 (오래된 것부터)\n{hist}\n\n" +
-                 (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
+                 (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 이모티콘이라고 표시된 건 귀여운 그림 이모티콘이야 (실제 사진이 아님). 몸 · 옷 · 노출 얘기로 받아들이지 말고 기분 표현으로만 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
                  '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선 1~2개, 하나는 한두 문장까지. '
+                 'nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다. '
                  '단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마. '
                  '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 다른 캐릭터가 한 말에도 성격대로 받아쳐. 같은 말 되풀이는 하지 마.\n'
                  '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
-            r = parse(gemini(sysp, q, pics))
+            r = parse(gemini(sfw(sysp), q, pics))          # 단체방엔 수위(NSFW) 지침 줄은 빼고
             n0 = len(acts)
             for m in (r or {}).get('msgs') or []:
                 t = str(m.get('text') or '').strip()[:2000]

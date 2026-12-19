@@ -240,7 +240,7 @@
                     part.forEach(function (x) {
                         if (!m[x]) { delete imgC[x]; return q[x](''); }
                         var b = atob(m[x]), u8 = new Uint8Array(b.length); for (var k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k);
-                        q[x](URL.createObjectURL(new Blob([u8], { type: 'image/jpeg' })));
+                        q[x](URL.createObjectURL(new Blob([u8], { type: u8[0] === 0x89 && u8[1] === 0x50 ? 'image/png' : 'image/jpeg' })));
                     });
                 }
             }, 60);
@@ -1574,7 +1574,7 @@
         var prev = null;
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
             var mine = d.from_acc === view.me, a = acc[d.from_acc] || {}, head = !mine && prev !== d.from_acc; prev = d.from_acc;
-            return (head ? '<p class="g-who">' + esc(a.name || a.handle || '') + '</p>' : '') + '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : '<span data-prof="' + esc(d.from_acc) + '">' + av(a, 'xs') + '</span>') + '<div class="bub' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
+            return (head ? '<p class="g-who">' + esc(a.name || a.handle || '') + '</p>' : '') + '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : '<span data-prof="' + esc(d.from_acc) + '">' + av(a, 'xs') + '</span>') + '<div class="bub' + (d.image && !d.text ? (/^stk/.test(d.lid || '') ? ' dmstk' : ' dmph') : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + gav(g, view.me) + '<b>' + esc(gName(g, view.me)) + '</b><small>' + (g.members || []).map(function (x) { return '@' + esc((acc[x] || {}).handle || ''); }).join(' ') + '</small></div>') + '</div>' +
             '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();
@@ -1630,7 +1630,7 @@
         top('<button type="button" class="dm-who" data-prof="' + esc(view.to) + '">' + av(a, 'sm') + '<span><b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'));
         m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
             var mine = d.from_acc === view.me;
-            return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
+            return '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : av(a, 'xs')) + '<div class="bub' + (d.image && !d.text ? (/^stk/.test(d.lid || '') ? ' dmstk' : ' dmph') : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
         }).join('') : '<div class="dm-hi">' + av(a, 'big') + '<b>' + esc(a.name || a.handle || '') + '</b><small>@' + esc(a.handle || '') + '</small></div>') + '</div>' +
             '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
         bindCommon();
