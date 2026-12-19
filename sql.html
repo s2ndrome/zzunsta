@@ -308,10 +308,14 @@ begin
     where acc_owner(f.follower) = any(r || o) or acc_owner(f.followee) = any(r || o)
     order by f.created_at desc limit 1500),
   mg as (select distinct gid from dm_gmem where acc = any(acc_ids)),
-  dm as (
-    select d.id, d.from_acc, d.to_acc, d.grp, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
-    where (d.grp is null and (d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids))) or d.grp in (select gid from mg)
-    order by d.created_at desc limit 600),
+  dm as (                                         -- 대화방마다 최근 100개 (단체방이 시끄러워도 다른 1:1 디엠이 밀려나지 않게), 다 합쳐 2000개까지
+    select z.id, z.from_acc, z.to_acc, z.grp, z.text, z.tr, z.image, z.bot, z.lid, z.mine, z.created_at from (
+      select d.id, d.from_acc, d.to_acc, d.grp, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at,
+        row_number() over (partition by coalesce(d.grp::text, least(d.from_acc, d.to_acc)::text || greatest(d.from_acc, d.to_acc)::text) order by d.created_at desc) rn
+      from dms d
+      where (d.grp is null and (d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids))) or d.grp in (select gid from mg)) z
+    where z.rn &lt;= 100
+    order by z.created_at desc limit 2000),
   ps as (
     select p.* from posts p where post_vis(o, p.id)
       and p.id in (                                  -- 최신 150개 + 내 게시물 전부(300까지) + 계정마다 최근 12개 (오래된 내 글 · 프로필이 안 비게)
