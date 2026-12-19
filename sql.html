@@ -13,7 +13,7 @@ textarea{width:100%;box-sizing:border-box;height:55vh;margin-top:12px;border:1px
 </style></head><body><div class="w">
 <h1>Supabase SQL</h1>
 <p>아래 버튼으로 복사 → Supabase → SQL Editor 에 붙여 넣고 Run. 여러 번 실행해도 괜찮아요.</p>
-<p class="ver" id="ver">버전: 12월 12일 13:53 · 새 기능: 오래된 게시물 안 사라짐 · 댓글 마음 · 댓글 마음 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
+<p class="ver" id="ver">버전: 12월 19일 12:17 · 새 기능: 단체 디엠방 · 맨 끝 줄이 <code>notify pgrst</code> 면 최신이에요</p>
 <button id="cp">SQL 전체 복사</button>
 <textarea id="sql" readonly>-- zzunsta: 인스타(피드) 공용 서버. Supabase → SQL Editor 에 통째로 붙여 넣고 Run. (여러 번 돌려도 괜찮음: 이미 있는 건 그대로 두고 바뀐 것만)
 -- 채팅 · 기억 · AI 설정은 여기 안 들어옴 (각자 사이트에 잠긴 채로). 여기는 게시물 · 댓글 · 마음 · 팔로우 · 디엠만.
@@ -226,6 +226,35 @@ create table if not exists public.dm_reads (           -- 디엠 읽음 (내 계
   primary key (me, other)
 );
 alter table public.dm_reads enable row level security;
+-- 단체 디엠방: 방 · 방에 있는 계정 · 방마다 읽음 (디엠 dms.grp 에 방 id, to_acc 는 비움)
+create table if not exists public.dm_groups (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null references auth.users(id) on delete cascade,   -- 방 만든 사람
+  name text not null default '' check (char_length(name) &lt;= 60),
+  lid text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists dm_groups_lid on public.dm_groups (owner, lid);
+alter table public.dm_groups enable row level security;
+create table if not exists public.dm_gmem (
+  gid uuid not null references public.dm_groups(id) on delete cascade,
+  acc uuid not null references public.accounts(id) on delete cascade,
+  at timestamptz not null default now(),
+  primary key (gid, acc)
+);
+create index if not exists dm_gmem_acc on public.dm_gmem (acc);
+alter table public.dm_gmem enable row level security;
+create table if not exists public.dm_greads (
+  me uuid not null references public.accounts(id) on delete cascade,
+  gid uuid not null references public.dm_groups(id) on delete cascade,
+  at timestamptz not null,
+  primary key (me, gid)
+);
+alter table public.dm_greads enable row level security;
+alter table public.dms add column if not exists grp uuid references public.dm_groups(id) on delete cascade;
+alter table public.dms alter column to_acc drop not null;
+create index if not exists dms_grp on public.dms (grp, created_at);
 
 create table if not exists public.bot_keys2 (
   hash text primary key,
@@ -278,10 +307,11 @@ begin
     select f.follower, f.followee, f.status, f.created_at from follows f
     where acc_owner(f.follower) = any(r || o) or acc_owner(f.followee) = any(r || o)
     order by f.created_at desc limit 1500),
+  mg as (select distinct gid from dm_gmem where acc = any(acc_ids)),
   dm as (
-    select d.id, d.from_acc, d.to_acc, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
-    where d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids)
-    order by d.created_at desc limit 400),
+    select d.id, d.from_acc, d.to_acc, d.grp, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
+    where (d.grp is null and (d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids))) or d.grp in (select gid from mg)
+    order by d.created_at desc limit 600),
   ps as (
     select p.* from posts p where post_vis(o, p.id)
       and p.id in (                                  -- 최신 150개 + 내 게시물 전부(300까지) + 계정마다 최근 12개 (오래된 내 글 · 프로필이 안 비게)
@@ -294,6 +324,7 @@ begin
   ppl as (
     select a.* from accounts a where a.owner &lt;&gt; o and (a.owner = any(r)
       or a.id in (select follower from fol union select followee from fol union select from_acc from dm union select to_acc from dm
+                  union select m.acc from dm_gmem m where m.gid in (select gid from mg)
                   union select c.account from comments c where c.post in (select id from ps) union select l.account from likes l where l.post in (select id from ps))))
   select jsonb_build_object(
     'me', hexid(o),
@@ -322,7 +353,11 @@ begin
                 where l.owner = o and l.created_at &gt; now() - interval '120 days'),
       'dms', (select coalesce(jsonb_agg(d.lid), '[]') from dms d where d.owner = o and d.lid is not null and d.created_at &gt; now() - interval '30 days')),
     'dms', (select coalesce(jsonb_agg(to_jsonb(d) order by d.created_at), '[]') from dm d),
+    'groups', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'mine', g.owner = o, 'lid', case when g.owner = o then g.lid end, 'at', g.created_at,
+                  'members', (select coalesce(jsonb_agg(m.acc order by m.at), '[]') from dm_gmem m where m.gid = g.id)) order by g.created_at), '[]')
+               from dm_groups g where g.id in (select gid from mg)),
     'dm_reads', (select coalesce(jsonb_object_agg(r.me::text || ':' || r.other::text, r.at), '{}') from dm_reads r where r.me = any(acc_ids))
+                || (select coalesce(jsonb_object_agg(r.me::text || ':' || r.gid::text, r.at), '{}') from dm_greads r where r.me = any(acc_ids))
   ) into res;
   return res;
 end $$;
@@ -373,14 +408,14 @@ $$;
 revoke all on function public._mesh(uuid, uuid) from public, anon, authenticated;
 create or replace function public._act(o uuid, acts jsonb, bot boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := '[]'; tow uuid;
+declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := '[]'; tow uuid; x jsonb; ma uuid;
 begin
   if o is null then raise exception 'login'; end if;
   if jsonb_typeof(acts) &lt;&gt; 'array' or jsonb_array_length(acts) &gt; 200 then raise exception 'bad acts'; end if;
   for a in select * from jsonb_array_elements(acts) loop
     begin
       t := a-&gt;&gt;'t'; nid := null;
-      if bot and t not in ('post', 'post_img', 'comment', 'like', 'clike', 'dm') then raise exception 'not for bot'; end if;
+      if bot and t not in ('post', 'post_img', 'comment', 'like', 'clike', 'dm', 'gdm') then raise exception 'not for bot'; end if;
       if t = 'acc' then
         -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개.
         -- 내 AI 키를 등록했거나 관리자면 내 계정(zu-me_2 …) · 캐릭터(zu-ai2 …)를 제한 없이
@@ -409,7 +444,8 @@ begin
         delete from accounts where owner = o and ckey = a-&gt;&gt;'ckey'; res := res || jsonb_build_array('ok'); continue;
       end if;
       select id into acc from accounts where owner = o and ckey = coalesce(a-&gt;&gt;'ckey', 'me');
-      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read') then raise exception 'no account'; end if;
+      ma := acc;
+      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read', 'gread') then raise exception 'no account'; end if;
       if t = 'post' then
         select id into nid from posts where owner = o and lid = a-&gt;&gt;'lid';
         if nid is null then
@@ -502,6 +538,45 @@ begin
         on conflict (me, other) do update set at = greatest(dm_reads.at, excluded.at) returning me into nid;
       elsif t = 'del_dm' then
         delete from dms where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid') returning id into nid;
+      elsif t in ('gnew', 'gadd') then  -- 단체방 만들기 (members: 넣을 계정 id 들) · 사람 더 넣기. 볼 수 있는 사이만
+        if t = 'gnew' then
+          select id into nid from dm_groups where owner = o and lid = a-&gt;&gt;'lid';
+          if nid is null then
+            insert into dm_groups (owner, name, lid) values (o, left(coalesce(a-&gt;&gt;'name', ''), 60), a-&gt;&gt;'lid') returning id into nid;
+          end if;
+          insert into dm_gmem (gid, acc) values (nid, acc) on conflict do nothing;
+        else
+          nid := _gid(o, a-&gt;&gt;'grp');
+          if nid is null or not exists (select 1 from dm_gmem m where m.gid = nid and m.acc = ma) then raise exception 'not in group'; end if;
+        end if;
+        for x in select * from jsonb_array_elements(coalesce(a-&gt;'members', '[]')) loop
+          tgt := (x #&gt;&gt; '{}')::uuid; tow := acc_owner(tgt);
+          if tow is null or not (tow = o or can_see(o, tow) or can_see(tow, o)) then continue; end if;
+          if (select count(*) from dm_gmem where gid = nid) &gt;= 32 then exit; end if;
+          insert into dm_gmem (gid, acc) values (nid, tgt) on conflict do nothing;
+        end loop;
+        update dm_groups set updated_at = now() where id = nid;
+      elsif t = 'gname' then
+        nid := _gid(o, a-&gt;&gt;'grp');
+        if nid is null or not exists (select 1 from dm_gmem m where m.gid = nid and m.acc = ma) then raise exception 'not in group'; end if;
+        update dm_groups set name = left(coalesce(a-&gt;&gt;'name', ''), 60), updated_at = now() where id = nid;
+      elsif t = 'gleave' then           -- 방 나가기 (아무도 안 남으면 방도 지움)
+        nid := _gid(o, a-&gt;&gt;'grp');
+        delete from dm_gmem m where m.gid = nid and m.acc = ma;
+        if not exists (select 1 from dm_gmem where gid = nid) then delete from dm_groups where id = nid; else update dm_groups set updated_at = now() where id = nid; end if;
+      elsif t = 'gdm' then              -- 단체방에 말하기
+        tgt := _gid(o, a-&gt;&gt;'grp');
+        if tgt is null or not exists (select 1 from dm_gmem m where m.gid = tgt and m.acc = ma) then raise exception 'not in group'; end if;
+        select id into nid from dms where owner = o and lid = a-&gt;&gt;'lid';
+        if nid is null then
+          img := _img(o, a-&gt;&gt;'image', false);
+          insert into dms (owner, from_acc, to_acc, grp, text, image, bot, lid, created_at, tr)
+          values (o, acc, null, tgt, left(coalesce(a-&gt;&gt;'text', ''), 2000), img, bot, a-&gt;&gt;'lid', _ts(a-&gt;&gt;'at'), left(coalesce(a-&gt;&gt;'tr', ''), 3000)) returning id into nid;
+        end if;
+      elsif t = 'gread' then
+        insert into dm_greads (me, gid, at) select x2.id, _gid(o, a-&gt;&gt;'grp'), _ts(a-&gt;&gt;'at') from accounts x2 where x2.id = (a-&gt;&gt;'me')::uuid and x2.owner = o
+          and exists (select 1 from dm_gmem m where m.gid = _gid(o, a-&gt;&gt;'grp') and m.acc = x2.id)
+        on conflict (me, gid) do update set at = greatest(dm_greads.at, excluded.at) returning me into nid;
       else
         raise exception 'unknown';
       end if;
@@ -513,12 +588,23 @@ begin
   return res;
 end $$;
 
+-- 단체방 id: 서버 id 또는 내가 만든 방의 local id (방을 만들고 바로 말할 때)
+create or replace function public._gid(o uuid, v text) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare x uuid;
+begin
+  if coalesce(v, '') = '' then return null; end if;
+  if v ~ '^[0-9a-f-]{36}$' then select id into x from dm_groups where id = v::uuid; if x is not null then return x; end if; end if;
+  select id into x from dm_groups where owner = o and lid = v; return x;
+end $$;
+revoke all on function public._gid(uuid, text) from public, anon, authenticated;
 -- 사진: 볼 수 있는 것만 (공개 프로필 사진 · 내 것 · 나를 수락한 사람 것 · 나에게 온 디엠 사진)
 create or replace function public._imgs(o uuid, ids uuid[]) returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_object_agg(i.id, i.data), '{}') from images i
   where i.id = any(ids[1:30]) and (i.public or i.owner = o or can_see(o, i.owner)
-    or exists (select 1 from dms d join accounts a on a.id = d.to_acc where d.image = i.id and a.owner = o))
+    or exists (select 1 from dms d join accounts a on a.id = d.to_acc where d.image = i.id and a.owner = o)
+    or exists (select 1 from dms d join dm_gmem m on m.gid = d.grp join accounts a on a.id = m.acc where d.image = i.id and a.owner = o))
 $$;
 
 -- 로그인한 사람용
@@ -1386,6 +1472,8 @@ language sql stable security definer set search_path = public as $$
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from posts),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from comments),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from dms),
+    (select count(*) || ':' || coalesce(max(updated_at)::text, '') from dm_groups),
+    (select count(*) from dm_gmem),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from likes),
     (select count(*) from comment_likes),
     (select count(*) || ':' || count(*) filter (where status = 'ok') from follows),

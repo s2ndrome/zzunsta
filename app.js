@@ -65,6 +65,7 @@
         swap: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
         face: '<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.3c.8 1 1.9 1.6 3.2 1.6s2.4-.6 3.2-1.6M9.3 9.8h.01M14.7 9.8h.01"/>',
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+        users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.7-3.4 3.2-5.2 6.5-5.2s5.8 1.8 6.5 5.2"/><path d="M15.5 5.3a3.4 3.4 0 010 6.4M18 14.6c1.9.7 3.1 2.4 3.5 4.9"/>',
         add: '<path d="M12 5v14M5 12h14"/>',
         chk: '<path d="M6 12.5l4 4L18 8.5"/>',
         help: '<path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.1M12 17.6h.01"/>',
@@ -302,7 +303,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, dmg: renderGroup, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
@@ -978,6 +979,7 @@
             '프로필 편집에서 <b>비공개</b>를 켜면 팔로워만 내 글을 봐요.']],
         ['디엠', [
             '오른쪽 위 종이비행기로 디엠 목록. 새 디엠은 사람을 골라 시작해요. 내 다른 계정 · 내 캐릭터한테도 보낼 수 있어요.',
+            '<b>단체방</b>: 오른쪽 위 ＋ → <b>단체방 만들기</b>에서 두 명 이상 고르면 단체 디엠방이 생겨요. 방 위쪽 이름(또는 ⓘ)을 누르면 이름 바꾸기 · 사람 초대 · 나가기를 해요. 방에 있는 캐릭터도 흐름에 맞게 알아서 끼어들고, 이름이나 @아이디로 부르면 꼭 대답해요.',
             '입력칸 왼쪽 <b>카메라</b>로 사진을 보내요. 사진은 보낸 비율 · 크기 그대로 보이고, 사진만 보내면 말풍선 없이 사진만 나가요.',
             '캐릭터는 디엠으로 받은 <b>사진을 직접 보고</b> 무엇이 찍혔는지 알아본 뒤 반응해요.',
             '캐릭터는 디엠에 알아서 답해요 (상대마다 하루 10번까지, 짧게). 주인(내 유저 계정)에게는 한도 없이 답해요.',
@@ -1445,6 +1447,7 @@
     function threads() {
         var th = {};
         dms().forEach(function (d) {
+            if (d.grp) return;                                         // 단체방 메시지는 gthreads()
             var meSide = mineIds[d.from_acc] ? d.from_acc : mineIds[d.to_acc] ? d.to_acc : null; if (!meSide) return;
             if (mineIds[d.from_acc] && mineIds[d.to_acc]) {          // 내 계정끼리: 지금 쓰는 계정 쪽에서 보는 대화 하나로
                 var cu = (cur() || {}).id;
@@ -1456,40 +1459,165 @@
         return Object.keys(th).map(function (k) { var t = th[k]; t.l.sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }); t.last = t.l[t.l.length - 1]; t.unread = t.last.from_acc !== t.me && tsn(t.last.created_at) > dmReadAt(k); return t; })
             .sort(function (a, b) { return a.last.created_at < b.last.created_at ? 1 : -1; });
     }
-    function dmUnread() { return threads().some(function (t) { return t.unread; }); }
+    // ---- 단체방: st.groups (+ 방금 만들어 아직 서버에 안 보이는 방)
+    var grpLocal = [];
+    function groups() {
+        var sv = (st && st.groups) || [];
+        return sv.concat(grpLocal.filter(function (g) { return !sv.some(function (x) { return x.lid && x.lid === g.lid; }); }));
+    }
+    function grpOf(id) { return groups().filter(function (g) { return g.id === id || (g.lid && g.lid === id); })[0] || null; }
+    function gName(g, meId) {
+        if (g.name) return g.name;
+        var o = (g.members || []).filter(function (x) { return x !== meId; }).map(function (x) { return (acc[x] || {}).name || (acc[x] || {}).handle || ''; }).filter(Boolean);
+        return o.slice(0, 3).join(', ') + (o.length > 3 ? ' 외 ' + (o.length - 3) + '명' : '') || '단체방';
+    }
+    function gthreads() {
+        var cu = (cur() || {}).id;
+        return groups().map(function (g) {
+            var mine = (g.members || []).filter(function (x) { return mineIds[x]; }); if (!mine.length) return null;
+            var meSide = mine.indexOf(cu) >= 0 ? cu : mine[0];
+            var l = dms().filter(function (d) { return d.grp && (d.grp === g.id || d.grp === g.lid); }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; });
+            var last = l[l.length - 1] || null, at = last ? last.created_at : g.at || '';
+            return { g: g, me: meSide, l: l, last: last, at: at, unread: !!(last && !mineIds[last.from_acc] && tsn(last.created_at) > dmReadAt(meSide + ':' + g.id)) };
+        }).filter(Boolean);
+    }
+    function gav(g, meId) {                                            // 단체방 프사: 두 사람 겹쳐서
+        var o = (g.members || []).filter(function (x) { return x !== meId; }).slice(0, 2);
+        return '<span class="gav">' + o.map(function (x) { return av(acc[x], 'sm'); }).join('') + '</span>';
+    }
+    function dmUnread() { return threads().some(function (t) { return t.unread; }) || gthreads().some(function (t) { return t.unread; }); }
     function renderDms(m) {
         var c = cur();
         top('<button type="button" class="acc-pick tt-b" data-accs="1"><b>' + esc(c ? c.handle : '') + '</b>' + ic('down', 'tiny') + '</button>', hb('back', 'data-back="1"', '뒤로'), hb('plus', 'id="dmNew"', '새 메시지'));
-        var l = threads();
+        var l = threads().map(function (t) { t.at = t.last.created_at; return t; }).concat(gthreads()).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
         m.innerHTML = '<p class="sec">메시지</p>' + (l.length ? '<div class="lst">' + l.map(function (t) {
+            if (t.g) {
+                var lt = t.last, who = lt ? (mineIds[lt.from_acc] ? '나' : ((acc[lt.from_acc] || {}).name || (acc[lt.from_acc] || {}).handle || '')) : '';
+                return '<button type="button" class="li dm' + (t.unread ? ' unr' : '') + '" data-gr="' + esc(t.me + ':' + t.g.id) + '">' + gav(t.g, t.me) + '<span class="rt"><b>' + esc(gName(t.g, t.me)) + ' <span class="gn">' + (t.g.members || []).length + '</span></b><small>' +
+                    (lt ? esc(who) + ': ' + esc(String(lt.text || (lt.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(lt.created_at) : '단체방을 만들었어요') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
+            }
             var a = acc[t.to] || {}, my = acc[t.me] || {};
             return '<button type="button" class="li dm' + (t.unread ? ' unr' : '') + '" data-th="' + esc(t.me + ':' + t.to) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.name || a.handle || '') + '</b><small>' + (t.last.from_acc === t.me ? '나: ' : '') + esc(String(t.last.text || (t.last.image ? '사진' : '')).slice(0, 40)) + ' · ' + when(t.last.created_at) + (myAccs().length > 1 ? ' · @' + esc(my.handle || '') : '') + '</small></span>' + (t.unread ? '<i class="dot"></i>' : '') + '</button>';
         }).join('') + '</div>' : '<div class="empty"><span class="em-ic">' + ic('send') + '</span><b>아직 메시지가 없어요</b><small>오른쪽 위 ＋로 시작해요</small></div>');
         bindCommon();
         $$('[data-th]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.th.split(':'); go({ p: 'dmt', me: x[0], to: x[1] }); }; });
-        $('#dmNew').onclick = dmPick;
+        $$('[data-gr]', m).forEach(function (b) { b.onclick = function () { var x = b.dataset.gr.split(':'); go({ p: 'dmg', me: x[0], g: x[1] }); }; });
+        $('#dmNew').onclick = function () { dmPick(); };
     }
-    function dmPick() {
+    function dmPick(addTo) {          // addTo: 이 단체방에 사람 초대
         var cu = (cur() || {}).id, own = myAccs().filter(function (a) { return a.id !== cu; });     // 내 다른 계정 · 내 캐릭터에게도 보낼 수 있음
         var can = own.concat(Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see || p.seesme; }).sort(function (a, b) { return a.handle < b.handle ? -1 : 1; }));
-        sheet('새 메시지', '<div class="sbar">' + ic('search') + '<input id="dpQ" placeholder="검색" autocapitalize="off"></div><div id="dpL" class="lst"></div>');
+        var multi = !!addTo, sel = [];
+        if (addTo) can = can.filter(function (p) { return (addTo.members || []).indexOf(p.id) < 0; });
+        sheet(addTo ? '사람 초대' : '새 메시지', '<div class="sbar">' + ic('search') + '<input id="dpQ" placeholder="검색" autocapitalize="off"></div>' +
+            '<div class="gp-bar">' + (addTo ? '' : '<button type="button" class="pill sm" id="dpMulti">' + ic('users', 'tiny') + '단체방 만들기</button>') + '<div id="dpSel" class="gp-sel"></div>' +
+            '<button type="button" class="pill sm pri" id="dpGo"' + (multi ? '' : ' hidden') + ' disabled>' + (addTo ? '초대' : '만들기') + '</button></div>' +
+            (addTo ? '' : '<label class="fld gp-name" id="dpNameW" hidden><input id="dpName" maxlength="60" placeholder="방 이름 (비워 두면 사람 이름으로)"></label>') + '<div id="dpL" class="lst"></div>');
         var found = [], T = 0;
+        var paintSel = function () {
+            $('#dpSel').innerHTML = sel.map(function (id) { var p = acc[id] || {}; return '<button type="button" class="gp-chip" data-unsel="' + esc(id) + '">' + esc(p.handle || '') + ' ' + ic('x', 'tiny') + '</button>'; }).join('');
+            $$('[data-unsel]').forEach(function (b) { b.onclick = function () { sel = sel.filter(function (x) { return x !== b.dataset.unsel; }); paintSel(); draw(); }; });
+            $('#dpGo').disabled = !(addTo ? sel.length : sel.length >= 2);
+        };
+        if ($('#dpMulti')) $('#dpMulti').onclick = function () { multi = !multi; sel = []; this.classList.toggle('pri', multi); $('#dpGo').hidden = !multi; $('#dpNameW').hidden = !multi; paintSel(); draw(); };
+        $('#dpGo').onclick = async function () {
+            var b = this, my = acc[cu] || {}; b.disabled = true;
+            if (addTo) {
+                try { await act([{ t: 'gadd', ckey: (acc[view.me] || my).ckey, grp: addTo.id, members: sel }]); addTo.members = (addTo.members || []).concat(sel); closeSheet(); toast('초대했어요'); } catch (e) { b.disabled = false; return toast('못 했어요. SQL 복사 페이지에서 새로 복사해 Run 해 주세요', 3000); }
+                return load(true);
+            }
+            var lid = uid(), nm = ($('#dpName').value || '').trim().slice(0, 60), g = { id: lid, lid: lid, name: nm, mine: true, at: new Date().toISOString(), members: [cu].concat(sel), pend: 1 };
+            grpLocal.push(g); closeSheet(); go({ p: 'dmg', me: cu, g: lid });
+            try { await act([{ t: 'gnew', ckey: my.ckey, lid: lid, name: nm, members: sel }]); } catch (e) { grpLocal = grpLocal.filter(function (x) { return x !== g; }); toast('단체방을 못 만들었어요. SQL 복사 페이지에서 새로 복사해 Run 해 주세요', 3200); goBack(); }
+            load(true);
+        };
         var draw = function () {
             var q = ($('#dpQ').value || '').trim().toLowerCase().replace(/^@/, '');
             var l = can.filter(function (p) { return !q || String(p.handle).indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; });
             var ids = {}; l.forEach(function (p) { ids[p.id] = 1; });
             var more = found.filter(function (p) { return !p.mine && !ids[p.id]; });
             $('#dpL').innerHTML = l.map(function (p) { return '<button type="button" class="li" data-dp="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (p.mine ? (isChar(p) ? ' · 내 캐릭터' : ' · 내 계정') : isChar(p) ? ' · 캐릭터' : '') + '</small></span></button>'; }).join('') +
-                more.map(function (p) { return '<button type="button" class="li" data-dpf="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + (p.see ? esc(p.name || '') : '팔로우가 수락되면 메시지를 보낼 수 있어요') + '</small></span></button>'; }).join('') ||
+                (multi ? [] : more).map(function (p) { return '<button type="button" class="li" data-dpf="' + esc(p.id) + '">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + (p.see ? esc(p.name || '') : '팔로우가 수락되면 메시지를 보낼 수 있어요') + '</small></span></button>'; }).join('') ||
                 '<p class="empty">' + (q ? '못 찾았어요' : '서로 팔로우하는 사이에서 메시지를 보낼 수 있어요') + '</p>';
             paintImgs($('#dpL'));
-            $$('[data-dp]').forEach(function (b) { b.onclick = function () { closeSheet(); openThread(b.dataset.dp); }; });
+            $$('[data-dp]').forEach(function (b) {
+                if (multi) b.classList.toggle('on', sel.indexOf(b.dataset.dp) >= 0);
+                b.onclick = function () {
+                    if (!multi) { closeSheet(); openThread(b.dataset.dp); return; }
+                    var i = sel.indexOf(b.dataset.dp); if (i >= 0) sel.splice(i, 1); else if (sel.length < 30) sel.push(b.dataset.dp);
+                    paintSel(); b.classList.toggle('on', i < 0);
+                };
+            });
             $$('[data-dpf]').forEach(function (b) { b.onclick = function () { var p = found.filter(function (x) { return x.id === b.dataset.dpf; })[0]; if (!p) return; extra[p.id] = p; acc[p.id] = p; closeSheet(); if (p.see) openThread(p.id); else go({ p: 'prof', id: p.id }); }; });
         };
         draw();
         $('#dpQ').oninput = function () { clearTimeout(T); var q = this.value.trim().toLowerCase().replace(/^@/, ''); if (!q) { found = []; return draw(); } T = setTimeout(async function () { try { found = await rpc('zz_search', { q: q }) || []; } catch (e) { found = []; } draw(); }, 280); draw(); };
     }
     function openThread(to) { var c = cur(); if (!c) return; go({ p: 'dmt', me: c.id, to: to }); }
+    function gMarkRead(me, g, at) {
+        var k = me + ':' + g.id; if (!at || g.pend) return;
+        if (dmSeen()[k] !== at) { var ds = dmSeen(); ds[k] = at; keep('zu_dmseen', JSON.stringify(ds)); }
+        if (tsn(((st && st.dm_reads) || {})[k]) >= tsn(at) || dmReadSent[k] === at) return;
+        dmReadSent[k] = at;
+        act([{ t: 'gread', me: me, grp: g.id, at: at }]).then(function () { if (st) { st.dm_reads = st.dm_reads || {}; st.dm_reads[k] = at; } }).catch(function () { delete dmReadSent[k]; });
+    }
+    function renderGroup(m) {           // 단체방
+        var g = grpOf(view.g), my = acc[view.me] || {};
+        if (!g) { top('단체방', hb('back', 'data-back="1"', '뒤로')); m.innerHTML = '<div class="empty"><b>' + (st ? '이 방에 없어요' : '불러오는 중…') + '</b></div>'; bindCommon(); return; }
+        var t = gthreads().filter(function (x) { return x.g === g; })[0] || { l: [] }, k = 'g:' + view.me + ':' + g.id;
+        if (t.last) gMarkRead(view.me, g, t.last.created_at);
+        var sig = k + '|' + (g.name || '') + (g.members || []).length + '|' + t.l.map(function (d) { return (d.lid || d.id) + (d.pend ? 'p' : '') + (d.tr ? 't' : ''); }).join(',');
+        if (sig === thrSig && $('.dmt', m) && $('#dIn')) return;
+        var de = document.scrollingElement || document.documentElement;
+        var stick = thrK !== k || !$('.dmt', m) || innerHeight + de.scrollTop >= de.scrollHeight - 150, keepY = de.scrollTop; thrSig = sig; thrK = k;
+        top('<button type="button" class="dm-who" id="gInfo">' + gav(g, view.me) + '<span><b>' + esc(gName(g, view.me)) + '</b><small>' + (g.members || []).length + '명' + (myAccs().length > 1 ? ' · 나: @' + esc(my.handle || '') : '') + '</small></span></button>', hb('back', 'data-back="1"', '뒤로'), hb('info', 'id="gInfo2"', '방 정보'));
+        var prev = null;
+        m.innerHTML = '<div class="dmt">' + (t.l.length ? t.l.map(function (d) {
+            var mine = d.from_acc === view.me, a = acc[d.from_acc] || {}, head = !mine && prev !== d.from_acc; prev = d.from_acc;
+            return (head ? '<p class="g-who">' + esc(a.name || a.handle || '') + '</p>' : '') + '<div class="msg' + (mine ? ' me' : '') + (d.pend ? ' pend' : '') + '">' + (mine ? '' : '<span data-prof="' + esc(d.from_acc) + '">' + av(a, 'xs') + '</span>') + '<div class="bub' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-img="' + esc(d.image) + '" alt="">' : '') + (d.text ? '<p>' + esc(d.text) + trH(d) + '</p>' : '') + '</div></div>';
+        }).join('') : '<div class="dm-hi">' + gav(g, view.me) + '<b>' + esc(gName(g, view.me)) + '</b><small>' + (g.members || []).map(function (x) { return '@' + esc((acc[x] || {}).handle || ''); }).join(' ') + '</small></div>') + '</div>' +
+            '<div class="dbar"><label class="dpic" aria-label="사진 보내기">' + ic('cam') + '<input type="file" id="dPic" accept="image/*" hidden></label><input id="dIn" maxlength="2000" placeholder="메시지 보내기…" autocomplete="off"><button type="button" class="send" id="dGo">보내기</button></div>';
+        bindCommon();
+        $('#gInfo').onclick = $('#gInfo2').onclick = function () { gInfo(g); };
+        var toEnd = function () { de.scrollTop = de.scrollHeight; };
+        if (stick) { toEnd(); requestAnimationFrame(toEnd); $$('img', $('.dmt')).forEach(function (im) { if (!im.complete) im.addEventListener('load', function () { if (innerHeight + de.scrollTop >= de.scrollHeight - im.offsetHeight - 200) toEnd(); }, { once: true }); }); }
+        else de.scrollTop = keepY;
+        var put = async function (text, image) {
+            var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: null, grp: g.id, text: image ? '(사진 보내는 중…)' : text, created_at: new Date().toISOString(), pend: 1 };
+            dmLocal.push(d); render();
+            try { await act([{ t: 'gdm', ckey: my.ckey, grp: g.id, text: text, image: image || undefined, lid: lid }]); } catch (e) { toast('못 보냈어요', 2000); }
+            load(true);
+        };
+        var send = function () { var v = $('#dIn').value.trim(); if (!v || twice('g|' + view.me + '|' + g.id + '|' + v)) return; $('#dIn').value = ''; put(v); $('#dIn').focus(); };
+        $('#dGo').onclick = send; $('#dIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) send(); };
+        $('#dPic').onchange = async function () {
+            var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+            var img = ''; try { img = await shrink(f, 1440); } catch (e) {}
+            if (!img) return toast('사진을 못 읽었어요');
+            put('', img);
+        };
+    }
+    function gInfo(g) {                 // 방 정보: 사람 · 이름 바꾸기 · 초대 · 나가기
+        var my = acc[view.me] || {};
+        sheet('단체방', '<div class="gi"><label class="fld"><input id="giName" maxlength="60" placeholder="방 이름" value="' + esc(g.name || '') + '"></label>' +
+            '<div class="gi-b"><button type="button" class="pill sm" id="giSave">이름 저장</button><button type="button" class="pill sm" id="giAdd">' + ic('add', 'tiny') + '사람 초대</button></div>' +
+            '<p class="sec">사람 ' + (g.members || []).length + '</p><div class="lst">' + (g.members || []).map(function (x) {
+                var a = acc[x] || {}; return '<button type="button" class="li" data-prof="' + esc(x) + '">' + av(a, 'md') + '<span class="rt"><b>' + esc(a.handle || '') + '</b><small>' + esc(a.name || '') + (mineIds[x] ? (isChar(a) ? ' · 내 캐릭터' : ' · 내 계정') : isChar(a) ? ' · 캐릭터' : '') + '</small></span></button>';
+            }).join('') + '</div><button type="button" class="pill gi-out" id="giOut">' + ic('out', 'tiny') + '@' + esc(my.handle || '') + ' 방에서 나가기</button></div>');
+        $$('#sheetBody [data-prof]').forEach(function (b) { b.onclick = function () { closeSheet(); go({ p: 'prof', id: b.dataset.prof }); }; });
+        $('#giSave').onclick = async function () {
+            var v = $('#giName').value.trim().slice(0, 60); this.disabled = true;
+            try { await act([{ t: 'gname', ckey: my.ckey, grp: g.id, name: v }]); g.name = v; closeSheet(); toast('바꿨어요'); render(); } catch (e) { this.disabled = false; toast('못 바꿨어요'); }
+            load(true);
+        };
+        $('#giAdd').onclick = function () { dmPick(g); };
+        $('#giOut').onclick = async function () {
+            if (!(await ask('이 단체방에서 나갈까요? (@' + (my.handle || '') + ')'))) return;
+            try { await act([{ t: 'gleave', ckey: my.ckey, grp: g.id }]); } catch (e) { return toast('못 나갔어요'); }
+            closeSheet(); if (st && st.groups) st.groups = st.groups.filter(function (x) { return x !== g; }); grpLocal = grpLocal.filter(function (x) { return x !== g; });
+            view = { p: 'dm' }; stack = []; render(); load(true);
+        };
+    }
     var thrSig = '', thrK = '';
     function renderThread(m) {
         var a = acc[view.to] || {}, my = acc[view.me] || {}, k = view.me + ':' + view.to;
@@ -1623,7 +1751,7 @@
         });
     })();
     setInterval(function () { if (sess() && !document.hidden) load(); }, 30000);
-    setInterval(function () { if (view.p === 'dmt' && sess() && !document.hidden) load(true, true); }, 10000);
+    setInterval(function () { if ((view.p === 'dmt' || view.p === 'dmg') && sess() && !document.hidden) load(true, true); }, 10000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(); checkBuild(); } });
     setTimeout(checkBuild, 4000);
     restore().then(boot, boot);

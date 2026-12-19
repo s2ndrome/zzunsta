@@ -767,6 +767,68 @@ def run_char(c, worlds):
             if not r:
                 err('디엠 답 못 읽음')
 
+    # 1-1) 단체 디엠방: 새 말이 오면 방에 있는 캐릭터가 성격대로 끼어듦
+    if c.get('auto_reply', True):
+        gtag = re.compile(r'(?<![a-z0-9._])@' + re.escape(str(c.get('handle') or '\0')) + r'(?![a-z0-9._])', re.I)
+        nm = str(c.get('name') or '').strip()
+        for g in [g for g in st.get('groups') or [] if me in (g.get('members') or [])][:4]:
+            gl = [d for d in dms if d.get('grp') == g.get('id')]
+            new = [d for d in gl if d.get('from_acc') != me and ts(d.get('created_at')) > seen]
+            if not new:
+                continue
+            if time.time() > DEADLINE:
+                keep_from(new[0].get('created_at'))
+                continue
+            for d in new:
+                newest = max(newest, ts(d.get('created_at')))
+            th = gl[-20:]
+            if th[-1].get('from_acc') == me or (len(th) >= 4 and all(d.get('bot') for d in th[-4:])):
+                continue                            # 캐릭터끼리만 계속 주고받으면 멈춤 (사람이 말하면 다시)
+            called = any(gtag.search(d.get('text') or '') or (len(nm) >= 2 and nm in (d.get('text') or '')) for d in new)
+            from_own = any(d.get('from_acc') in own for d in new)
+            human = any(not is_char(who(st, d.get('from_acc'))) for d in new)
+            others = [x for x in g.get('members') or [] if x != me and is_char(who(st, x))]
+            pr = 1.0 if called or from_own else (0.8 if human else 0.3) / (1 + 0.5 * len(others))
+            if random.random() >= pr:
+                continue                            # 이번엔 안 끼어듦 (방에 캐릭터가 많을수록 덜)
+            uk = '' if from_own or called and human else ('reply:g' + str(g['id'])[:8] + ':' + me if human else 'spont:' + me)
+            if uk and not rpc('zu_use', {'o': o, 'k': uk}):
+                continue
+            pics, pid = [], {}
+            want = [d['image'] for d in new if d.get('image')][-2:]
+            if want:
+                try:
+                    m_ = rpc('zu_work_imgs', {'o': o, 'ids': want}) or {}
+                    for x in want:
+                        if m_.get(x):
+                            pics.append(m_[x])
+                            pid[x] = len(pics)
+                except Exception:
+                    err('단체방 사진 못 받음')
+            ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+            mem = [who(st, x) for x in g.get('members') or [] if x != me]
+            hist = '\n'.join(f"[{when_str(d.get('created_at'))}] " + ('나' if d.get('from_acc') == me else label(who(st, d.get('from_acc')))) + ': ' +
+                             ' '.join(x for x in (ptxt(d), d.get('text') or '') if x) for d in th)
+            bn = ''.join(bond_note(c, st, x, wd).replace('이 사람', label(who(st, x))) for x in list(dict.fromkeys(d.get('from_acc') for d in new))[:3])
+            q = (bn + f"# 단체 디엠방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n같이 있는 사람: {', '.join(label(a) for a in mem)}\n\n"
+                 f"# 최근 대화 (오래된 것부터)\n{hist}\n\n" +
+                 (f'# 사진\n새로 올라온 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 반응해. 안 보이는 걸 지어내지 마.\n\n' if pics else '') +
+                 '# 할 일\n여러 명이 있는 단체방이야. 너도 그중 한 명으로서 흐름에 맞게 짧게 끼어들어. 말풍선 1~2개, 하나는 한두 문장까지. '
+                 '특정한 사람에게 하는 말이면 이름이나 @아이디로 불러. 너를 부르지 않았고 굳이 할 말이 없으면 msgs 를 빈 배열로.\n'
+                 '출력: {"msgs": [{"text": "말풍선", "tr": "한국어 번역 또는 빈칸"}]}')
+            r = parse(gemini(sysp, q, pics))
+            n0 = len(acts)
+            for m in (r or {}).get('msgs') or []:
+                t = str(m.get('text') or '').strip()[:2000]
+                if t:
+                    acts.append({'t': 'gdm', 'ckey': ck, 'grp': g['id'], 'text': t, 'tr': str(m.get('tr') or '').strip()[:3000], 'lid': lid('g')})
+            if len(acts) > n0:
+                acts[n0]['_u'] = [uk] if uk else []
+            elif uk:
+                unuse(o, uk)
+            if r is None:
+                err('단체방 답 못 읽음')
+
     # 2) 내 게시물의 새 댓글에 답글
     posts = st.get('posts') or []
     mine = [p for p in posts if p.get('account') == me]
@@ -1056,6 +1118,7 @@ def learn(c, st):
     """큰 상태에서 이 캐릭터에 필요한 것만 기억 (다음 바퀴에 '나한테 온 건지' 보려고)"""
     me = c['account']
     m = MY[me] = {'posts': set(), 'cms': set(), 'fol': set(), 'own': set(), 'h': str(c.get('handle') or '').lower(),
+                  'grps': {g.get('id') for g in st.get('groups') or [] if me in (g.get('members') or [])},
                   'world': {k for k in WORLD_OF if same_world(c, k)}}
     for a in st.get('accounts') or []:
         if not is_char(a):
@@ -1092,7 +1155,11 @@ def who_needs(chars):
     since = GATE['t'] or (t0 - dt.timedelta(minutes=20))
     q = (since - dt.timedelta(minutes=15)).isoformat().replace('+00:00', 'Z')   # 앱이 시각을 조금 앞당겨 넣는 것도 잡게 넉넉히
     try:
-        dms = rest(f'dms?select=to_acc&created_at=gt.{q}')
+        try:
+            dms = rest(f'dms?select=to_acc,grp,from_acc&created_at=gt.{q}')
+            gm = rest(f'dm_gmem?select=acc&at=gt.{q}')        # 새로 단체방에 들어간 캐릭터
+        except Exception:
+            dms, gm = rest(f'dms?select=to_acc&created_at=gt.{q}'), []   # 서버 SQL 을 아직 안 돌렸으면 예전처럼
         cms = rest(f'comments?select=post,account,reply_to,text&created_at=gt.{q}')
         pos = rest(f'posts?select=account&created_at=gt.{q}')
         fol = [f for f in rest(f'follows?select=follower,followee&status=eq.pending&created_at=gt.{q}') if (f.get('follower'), f.get('followee')) not in SEENF]   # 새 팔로우 요청만 (같은 요청은 한 번만)
@@ -1108,7 +1175,7 @@ def who_needs(chars):
         if m is None or time.time() - FULL_AT.get(me, 0) > 3600:
             need.add(me)
             continue
-        if any(d.get('to_acc') == me for d in dms) or any(f.get('followee') == me for f in fol):
+        if any(x.get('acc') == me for x in gm) or any(d.get('to_acc') == me or (d.get('grp') and d.get('grp') in m.get('grps', ()) and d.get('from_acc') != me) for d in dms) or any(f.get('followee') == me for f in fol):
             need.add(me)
             continue
         if any(x.get('account') != me and (x.get('post') in m['posts'] or x.get('reply_to') in m['cms'] or (m['h'] and '@' + m['h'] in str(x.get('text') or '').lower())) for x in cms):
