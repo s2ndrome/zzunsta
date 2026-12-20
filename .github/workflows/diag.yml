@@ -1,0 +1,20 @@
+name: diag
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 서버 상태 (상태 코드 · 오류 종류만)
+        env:
+          K: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          U=https://deduzyzoumbinwynwejz.supabase.co
+          for p in "rest/v1/" "rest/v1/rpc/zz_ver" "auth/v1/health"; do
+            c=$(curl -s -o /tmp/o -w '%{http_code} %{time_total}' -X $( [ "$p" = "rest/v1/rpc/zz_ver" ] && echo POST || echo GET ) -H "apikey: $K" -H "Authorization: Bearer $K" -H 'Content-Type: application/json' -d '{}' "$U/$p" --max-time 30)
+            echo "$p -> $c"
+            python3 -c "import json,sys;t=open('/tmp/o').read();
+          try: j=json.loads(t); print('  code:',j.get('code') if isinstance(j,dict) else '-','| msg:',str(j.get('message') if isinstance(j,dict) else '')[:90])
+          except Exception: print('  len',len(t))" 2>/dev/null || true
+          done
+          c=$(curl -s -o /tmp/o -w '%{http_code} %{time_total}' -X POST -H "apikey: $K" -H "Authorization: Bearer $K" -H 'Content-Type: application/json' -d '{"o":"00000000-0000-0000-0000-000000000000","since":"2026-12-19T00:00:00Z"}' "$U/rest/v1/rpc/zu_work_state" --max-time 60)
+          echo "zu_work_state -> $c, bytes $(wc -c < /tmp/o)"
