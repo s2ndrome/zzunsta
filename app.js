@@ -1015,8 +1015,10 @@
         var txt = m.stickers.filter(function (k) { return k.type === 'text' || k.type === 'question'; }).map(function (k) { return k.text || k.title || ''; }).join(' ').replace(/\s+/g, ' ').trim();
         b.disabled = true; b.textContent = '올리는 중…';
         try {
-            await act([{ t: 'story', ckey: SE.c.ckey, lid: uid(), text: txt.slice(0, 300), bg: '', images: used, meta: m }]);
-            seClose(); toast('스토리를 올렸어요'); load(true);
+            var rr = await act([{ t: 'story', ckey: SE.c.ckey, lid: uid(), text: txt.slice(0, 300), bg: '', images: used, meta: m }]), sid = rr && rr[0];
+            seClose(); toast('스토리를 올렸어요'); await load(true);
+            var got = ((st && st.stories) || []).filter(function (x) { return x.id === sid; })[0];
+            if (got && !got.meta) toast('서버 규칙이 옛날 거라 사진 · 꾸밈이 저장되지 않았어요. sql.html 을 Supabase 에서 다시 돌려 주세요', 6000);
         } catch (e) { b.disabled = false; b.textContent = '올리기'; toast('못 올렸어요. 서버 규칙(sql.html)을 다시 돌렸는지 확인해 주세요', 2800); }
     }
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
