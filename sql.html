@@ -330,8 +330,8 @@ begin
     order by f.created_at desc limit 1500),
   mg as (select distinct gid from dm_gmem where acc = any(acc_ids)),
   dm as (                                         -- 대화방마다 최근 100개 (단체방이 시끄러워도 다른 1:1 디엠이 밀려나지 않게), 다 합쳐 2000개까지
-    select z.id, z.from_acc, z.to_acc, z.grp, z.text, z.tr, z.image, z.bot, z.lid, z.mine, z.created_at from (
-      select d.id, d.from_acc, d.to_acc, d.grp, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at,
+    select z.id, z.from_acc, z.to_acc, z.grp, z.text, z.tr, z.image, z.bot, z.lid, z.mine, z.created_at, z.react from (
+      select d.id, d.from_acc, d.to_acc, d.grp, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at, d.react,
         row_number() over (partition by coalesce(d.grp::text, least(d.from_acc, d.to_acc)::text || greatest(d.from_acc, d.to_acc)::text) order by d.created_at desc) rn
       from dms d
       where (d.grp is null and (d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids))) or d.grp in (select gid from mg)) z
@@ -364,7 +364,7 @@ begin
              (select count(*) from follows f where f.follower = x.id and f.status = 'ok'))), '{}')
            from (select id from accounts where owner = o union select id from ppl) x),
     'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'fid', hexid(p.owner), 'mine', p.owner = o, 'lid', p.lid, 'account', p.account,
-                  'text', p.text, 'tr', p.tr, 'photo', p.photo, 'photo_desc', p.photo_desc, 'at', p.created_at,
+                  'text', p.text, 'tr', p.tr, 'photo', p.photo, 'photos', p.photos, 'ratio', p.ratio, 'loc', p.loc, 'pin', p.pin, 'photo_desc', p.photo_desc, 'at', p.created_at,
                   'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'lid', c.lid, 'fid', hexid(c.owner), 'mine', c.owner = o, 'account', c.account,
                                  'reply_to', c.reply_to, 'text', c.text, 'tr', c.tr, 'at', c.created_at,
                                  'likes', (select coalesce(jsonb_agg(cl.account), '[]') from comment_likes cl where cl.comment = c.id)) order by c.created_at), '[]') from comments c where c.post = p.id),
@@ -382,13 +382,13 @@ begin
                   'members', (select coalesce(jsonb_agg(m.acc order by m.at), '[]') from dm_gmem m where m.gid = g.id)) order by g.created_at), '[]')
                from dm_groups g where g.id in (select gid from mg)),
     'stories', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'lid', case when s.owner = o then s.lid end, 'account', s.account, 'mine', s.owner = o,
-                  'text', s.text, 'bg', s.bg, 'photo', s.photo, 'at', s.created_at,
+                  'text', s.text, 'bg', s.bg, 'photo', s.photo, 'meta', s.meta, 'imgs', s.imgs, 'hl', s.hl, 'at', s.created_at,
                   'seen', exists (select 1 from story_views v where v.story = s.id and v.account = any(acc_ids)),
                   'views', case when s.owner = o then (select coalesce(jsonb_agg(jsonb_build_object('account', v.account, 'at', v.at) order by v.at desc), '[]')
                                                       from story_views v where v.story = s.id and not (v.account = any(acc_ids))) else '[]'::jsonb end)
                   order by s.created_at), '[]')
                from stories s join accounts a on a.id = s.account
-               where s.created_at &gt; now() - interval '24 hours' and (s.owner = o or (can_see(o, s.owner) and (not a.private or can_see(s.owner, o))))),
+               where (s.created_at &gt; now() - interval '24 hours' or s.hl &lt;&gt; '') and (s.owner = o or (can_see(o, s.owner) and (not a.private or can_see(s.owner, o))))),
     'dm_reads', (select coalesce(jsonb_object_agg(r.me::text || ':' || r.other::text, r.at), '{}') from dm_reads r where r.me = any(acc_ids))
                 || (select coalesce(jsonb_object_agg(r.me::text || ':' || r.gid::text, r.at), '{}') from dm_greads r where r.me = any(acc_ids))
   ) into res;
@@ -429,6 +429,18 @@ alter table public.posts add column if not exists tr text not null default '';
 alter table public.comments add column if not exists tr text not null default '';
 alter table public.dms add column if not exists tr text not null default '';
 
+-- 스토리 꾸미기 (분할 레이아웃 · 칸 사진 · 배경 · 스티커를 그대로 저장) · 하이라이트 (제목이 있으면 사흘 지나도 남김)
+alter table public.stories add column if not exists meta jsonb check (meta is null or octet_length(meta::text) &lt;= 40000);
+alter table public.stories add column if not exists imgs uuid[] not null default '{}';
+alter table public.stories add column if not exists hl text not null default '' check (char_length(hl) &lt;= 30);
+-- 게시물: 사진 여러 장 (첫 장은 photo, 나머지는 photos) · 비율 · 위치 · 고정 댓글
+alter table public.posts add column if not exists photos uuid[] not null default '{}';
+alter table public.posts add column if not exists ratio text not null default '' check (char_length(ratio) &lt;= 8);
+alter table public.posts add column if not exists loc text not null default '' check (char_length(loc) &lt;= 60);
+alter table public.posts add column if not exists pin uuid;
+-- 디엠 반응: {계정 id: 반응 이름}
+alter table public.dms add column if not exists react jsonb not null default '{}';
+
 -- 하는 일 목록: [{t, ckey, ...}] → 결과 목록 (id 또는 오류 글자)
 -- 사람끼리 이어지면 (누가 누구를 팔로우하든) 두 사람의 모든 계정 · 캐릭터가 서로 맞팔
 create or replace function public._mesh(o uuid, p uuid) returns void
@@ -441,7 +453,7 @@ $$;
 revoke all on function public._mesh(uuid, uuid) from public, anon, authenticated;
 create or replace function public._act(o uuid, acts jsonb, bot boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := '[]'; tow uuid; x jsonb; ma uuid;
+declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := '[]'; tow uuid; x jsonb; ma uuid; ims uuid[];
 begin
   if o is null then raise exception 'login'; end if;
   if jsonb_typeof(acts) &lt;&gt; 'array' or jsonb_array_length(acts) &gt; 200 then raise exception 'bad acts'; end if;
@@ -478,13 +490,19 @@ begin
       end if;
       select id into acc from accounts where owner = o and ckey = coalesce(a-&gt;&gt;'ckey', 'me');
       ma := acc;
-      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read', 'gread', 'del_story') then raise exception 'no account'; end if;
+      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read', 'gread', 'del_story', 'story_hl', 'pin') then raise exception 'no account'; end if;
       if t = 'post' then
         select id into nid from posts where owner = o and lid = a-&gt;&gt;'lid';
         if nid is null then
           img := _img(o, a-&gt;&gt;'image', false);
-          insert into posts (owner, account, text, photo, photo_desc, created_at, lid, tr)
-          values (o, acc, coalesce(a-&gt;&gt;'text', ''), img, left(coalesce(a-&gt;&gt;'photo_desc', ''), 300), _ts(a-&gt;&gt;'at'), a-&gt;&gt;'lid', left(coalesce(a-&gt;&gt;'tr', ''), 3000)) returning id into nid;
+          ims := '{}';
+          if jsonb_typeof(a-&gt;'images') = 'array' then          -- 두 번째 장부터 (10장까지)
+            select coalesce(array_agg(_img(o, e, false) order by n), '{}') into ims
+            from jsonb_array_elements_text(a-&gt;'images') with ordinality q(e, n) where n &lt;= 9 and coalesce(e, '') &lt;&gt; '';
+          end if;
+          insert into posts (owner, account, text, photo, photo_desc, created_at, lid, tr, photos, ratio, loc)
+          values (o, acc, coalesce(a-&gt;&gt;'text', ''), img, left(coalesce(a-&gt;&gt;'photo_desc', ''), 300), _ts(a-&gt;&gt;'at'), a-&gt;&gt;'lid', left(coalesce(a-&gt;&gt;'tr', ''), 3000),
+                  ims, left(coalesce(a-&gt;&gt;'ratio', ''), 8), left(coalesce(a-&gt;&gt;'loc', ''), 60)) returning id into nid;
         end if;
       elsif t = 'post_img' then      -- 사진 없이 올라간 내 게시물에 사진 붙이기 (이미 있으면 그대로)
         select id into nid from posts where owner = o and lid = a-&gt;&gt;'lid' and photo is null;
@@ -493,8 +511,13 @@ begin
           update posts set photo = img where id = nid;
         end if;
       elsif t = 'edit' then
-        update posts set text = coalesce(a-&gt;&gt;'text', ''), tr = left(coalesce(a-&gt;&gt;'tr', ''), 3000) where owner = o and (lid = a-&gt;&gt;'lid' or id::text = a-&gt;&gt;'lid') returning id into nid;
+        update posts set text = coalesce(a-&gt;&gt;'text', ''), tr = left(coalesce(a-&gt;&gt;'tr', ''), 3000),
+          loc = case when a ? 'loc' then left(coalesce(a-&gt;&gt;'loc', ''), 60) else loc end where owner = o and (lid = a-&gt;&gt;'lid' or id::text = a-&gt;&gt;'lid') returning id into nid;
+      elsif t = 'pin' then                -- 내 게시물에 댓글 고정 (cid 가 비면 풀기)
+        update posts p set pin = (select c.id from comments c where c.post = p.id and c.id::text = a-&gt;&gt;'cid')
+        where p.owner = o and (p.lid = a-&gt;&gt;'lid' or p.id::text = a-&gt;&gt;'lid') returning p.id into nid;
       elsif t = 'del_post' then
+        delete from images where owner = o and id in (select unnest(p.photos || p.photo) from posts p where p.owner = o and (p.lid = a-&gt;&gt;'lid' or p.id::text = a-&gt;&gt;'lid'));
         delete from posts where owner = o and (lid = a-&gt;&gt;'lid' or id::text = a-&gt;&gt;'lid') returning id into nid;
       elsif t in ('comment', 'like', 'unlike') then
         pid := _post_id(o, a);
@@ -566,6 +589,12 @@ begin
           insert into dms (owner, from_acc, to_acc, text, image, bot, lid, created_at, tr)
           values (o, acc, tgt, left(coalesce(a-&gt;&gt;'text', ''), 2000), img, bot, a-&gt;&gt;'lid', _ts(a-&gt;&gt;'at'), left(coalesce(a-&gt;&gt;'tr', ''), 3000)) returning id into nid;
         end if;
+      elsif t = 'dm_react' then         -- 디엠 반응 (k 가 비면 지우기). 내가 낀 대화방 메시지만
+        select d.id into nid from dms d where (d.id::text = a-&gt;&gt;'id' or (d.owner = o and d.lid = a-&gt;&gt;'id')) and (
+          (d.grp is null and ma in (d.from_acc, d.to_acc))
+          or (d.grp is not null and exists (select 1 from dm_gmem m where m.gid = d.grp and m.acc = ma))) limit 1;
+        if nid is null then raise exception 'cannot react'; end if;
+        update dms set react = case when coalesce(a-&gt;&gt;'k', '') = '' then react - ma::text else react || jsonb_build_object(ma::text, left(a-&gt;&gt;'k', 12)) end where id = nid;
       elsif t = 'dm_read' then        -- 디엠 읽음 표시 (내 계정만)
         insert into dm_reads (me, other, at) select x.id, (a-&gt;&gt;'to')::uuid, _ts(a-&gt;&gt;'at') from accounts x where x.id = (a-&gt;&gt;'me')::uuid and x.owner = o
         on conflict (me, other) do update set at = greatest(dm_reads.at, excluded.at) returning me into nid;
@@ -611,17 +640,26 @@ begin
           and exists (select 1 from dm_gmem m where m.gid = _gid(o, a-&gt;&gt;'grp') and m.acc = x2.id)
         on conflict (me, gid) do update set at = greatest(dm_greads.at, excluded.at) returning me into nid;
       elsif t = 'story' then             -- 스토리 올리기 (24시간 보임). 사흘 지난 내 스토리 · 사진은 지움
-        delete from images where owner = o and id in (select photo from stories where owner = o and created_at &lt; now() - interval '3 days');
-        delete from stories where owner = o and created_at &lt; now() - interval '3 days';
+        delete from images where owner = o and id in (select unnest(s.imgs || s.photo) from stories s where s.owner = o and s.hl = '' and s.created_at &lt; now() - interval '3 days');
+        delete from stories where owner = o and hl = '' and created_at &lt; now() - interval '3 days';
         select id into nid from stories where owner = o and lid = a-&gt;&gt;'lid';
         if nid is null then
           img := _img(o, a-&gt;&gt;'image', false);
-          if img is null and coalesce(trim(a-&gt;&gt;'text'), '') = '' then raise exception 'empty story'; end if;
-          insert into stories (owner, account, text, bg, photo, lid)
-          values (o, acc, left(coalesce(a-&gt;&gt;'text', ''), 300), left(coalesce(a-&gt;&gt;'bg', ''), 20), img, a-&gt;&gt;'lid') returning id into nid;
+          ims := '{}';
+          if jsonb_typeof(a-&gt;'images') = 'array' then        -- 꾸민 스토리: 칸 · 사진 스티커 사진 (8장까지)
+            select coalesce(array_agg(_img(o, e, false) order by n), '{}') into ims
+            from jsonb_array_elements_text(a-&gt;'images') with ordinality q(e, n) where n &lt;= 8 and coalesce(e, '') &lt;&gt; '';
+          end if;
+          if img is null and cardinality(ims) &gt; 0 then img := ims[1]; end if;
+          if img is null and coalesce(trim(a-&gt;&gt;'text'), '') = '' and jsonb_typeof(a-&gt;'meta') is distinct from 'object' then raise exception 'empty story'; end if;
+          insert into stories (owner, account, text, bg, photo, lid, meta, imgs)
+          values (o, acc, left(coalesce(a-&gt;&gt;'text', ''), 300), left(coalesce(a-&gt;&gt;'bg', ''), 20), img, a-&gt;&gt;'lid',
+                  case when jsonb_typeof(a-&gt;'meta') = 'object' then a-&gt;'meta' end, ims) returning id into nid;
         end if;
+      elsif t = 'story_hl' then           -- 하이라이트 제목 붙이기 (비우면 하이라이트에서 빼기)
+        update stories set hl = left(coalesce(trim(a-&gt;&gt;'hl'), ''), 30) where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid') returning id into nid;
       elsif t = 'del_story' then
-        delete from images where owner = o and id in (select photo from stories where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid'));
+        delete from images where owner = o and id in (select unnest(s.imgs || s.photo) from stories s where s.owner = o and (s.id::text = a-&gt;&gt;'lid' or s.lid = a-&gt;&gt;'lid'));
         delete from stories where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid') returning id into nid;
       elsif t = 'story_view' then        -- 본 스토리 표시 (볼 수 있는 남의 스토리만)
         insert into story_views (story, account) select s.id, acc from stories s join accounts sa on sa.id = s.account
@@ -1530,7 +1568,10 @@ language sql stable security definer set search_path = public as $$
     (select count(*) from accounts),
     (select coalesce(max(updated_at)::text, '') from acc_profs),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from stories),
-    (select count(*) from story_views))
+    (select count(*) from story_views),
+    (select count(*) filter (where hl &lt;&gt; '') || ':' || coalesce(sum(hashtext(hl)) filter (where hl &lt;&gt; ''), 0) from stories),
+    (select count(pin) || ':' || coalesce(sum(hashtext(pin::text)), 0) from posts where pin is not null),
+    (select count(*) || ':' || coalesce(sum(hashtext(react::text)), 0) from dms where react &lt;&gt; '{}'))
 $$;
 revoke all on function public.zz_ver() from public, anon;
 grant execute on function public.zz_ver() to authenticated;

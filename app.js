@@ -257,7 +257,7 @@
         a = a || {};
         return '<span class="av ' + (cls || '') + '"' + (a.photo ? ' data-img="' + esc(a.photo) + '"' : '') + '>' + (a.photo ? '' : '<i>' + esc(String(a.name || a.handle || '?').slice(0, 1).toUpperCase()) + '</i>') + '</span>';
     }
-    function shrink(file, max) {        // 사진 → JPEG base64 (긴 변 max)
+    function shrink(file, max, lim) {   // 사진 → JPEG base64 (긴 변 max, 크기 lim 바이트 아래로)
         return new Promise(function (ok, no) {
             var u = URL.createObjectURL(file), im = new Image();
             im.onload = function () {
@@ -265,7 +265,7 @@
                 var c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h);
                 URL.revokeObjectURL(u);
                 var q = .86, d = c.toDataURL('image/jpeg', q);
-                while (d.length > 1400000 && q > .4) { q -= .12; d = c.toDataURL('image/jpeg', q); }
+                while (d.length > (lim || 1400000) && q > .4) { q -= .12; d = c.toDataURL('image/jpeg', q); }
                 ok(d.split(',')[1]);
             };
             im.onerror = function () { no(E('img')); }; im.src = u;
@@ -561,7 +561,7 @@
         var g = stv.gs[stv.gi], s = g.list[stv.si], a = acc[g.id] || {}, el = stv.el;
         clearTimeout(stv.t);
         var bars = g.list.map(function (x, i) { return '<i class="' + (i < stv.si ? 'done' : i === stv.si ? 'now' : '') + '"><b></b></i>'; }).join('');
-        var body = s.photo ? '<img data-img="' + esc(s.photo) + '" alt="">' + (s.text ? '<p class="stv-cap">' + esc(s.text) + '</p>' : '')
+        var body = s.meta && typeof s.meta === 'object' ? styHTML(s.meta, function (i) { var id = (s.imgs || [])[i]; return id ? 'data-img="' + esc(id) + '"' : ''; }, false, a) : s.photo ? '<img data-img="' + esc(s.photo) + '" alt="">' + (s.text ? '<p class="stv-cap">' + esc(s.text) + '</p>' : '')
             : '<div class="stv-txt" style="background:' + esc(/^#[0-9a-f]{3,8}$/i.test(s.bg || '') ? s.bg : SBG[0]) + '"><p>' + esc(s.text) + '</p></div>';
         var vw = s.mine ? (s.views || []).filter(function (v) { return !mineIds[v.account]; }) : [];
         el.innerHTML = '<div class="stv-card"><div class="stv-bars">' + bars + '</div>' +
@@ -570,6 +570,7 @@
             '<button type="button" class="ic" data-sx="1" aria-label="닫기">' + ic('x') + '</button></header>' +
             '<div class="stv-body">' + body + '<button type="button" class="stv-l" aria-label="이전"></button><button type="button" class="stv-r" aria-label="다음"></button></div>' +
             (s.mine ? '<button type="button" class="stv-views" data-sviews="1">' + ic('users') + '<span>' + (vw.length ? vw.length + '명이 봤어요' : '아직 본 사람이 없어요') + '</span></button>' : '') + '</div>';
+        if (s.meta) layCells(el.querySelector('.sty'), s.meta);
         paintImgs(el);
         var bar = el.querySelector('.stv-bars .now b'); if (bar) { bar.style.animationDuration = '5s'; }
         stv.t = setTimeout(function () { storyStep(1); }, 5000);
@@ -593,33 +594,361 @@
             el.appendChild(box);
             box.onclick = function (e) { if (e.target === box || e.target.closest('button')) { box.remove(); hold(false); } };
         };
+        $$('.sty-k.tap', el).forEach(function (n) {       // 누를 수 있는 스티커: 멘션 → 프로필, 링크 → 열기, 질문 → 디엠으로 답
+            n.onclick = function (ev) {
+                ev.stopPropagation();
+                var k = (s.meta.stickers || []).filter(function (x) { return x.id === n.dataset.kid; })[0]; if (!k) return;
+                if (k.type === 'mention') {
+                    var hd = String(k.text || '').replace(/^@/, '').toLowerCase(), to = Object.keys(acc).filter(function (id) { return String(acc[id].handle || '').toLowerCase() === hd; })[0];
+                    if (!to) return toast('@' + hd + ' 계정을 못 찾았어요');
+                    storyClose(); go({ p: 'prof', id: to });
+                } else if (k.type === 'link') {
+                    var u = String(k.url || '').trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+                    if (!/^https?:\/\/[^\s]+$/i.test(u)) return toast('링크 주소가 없어요');
+                    hold(true); window.open(u, '_blank', 'noopener');
+                } else if (k.type === 'question') {
+                    if (s.mine) return toast('내 질문 스티커예요');
+                    var me = cur(); if (!me) return;
+                    hold(true);
+                    var box = document.createElement('div'); box.className = 'stv-q';
+                    box.innerHTML = '<div class="stv-q-card"><b>' + esc(k.title || '') + '</b><textarea maxlength="500" placeholder="' + esc(k.hint || '답변 입력...') + '"></textarea>' +
+                        '<div class="se-row"><button type="button" class="pill sm" data-qx>닫기</button><button type="button" class="pill sm pri" data-qgo>보내기</button></div><small class="se-note" style="color:var(--sub)">@' + esc(a.handle || '') + '님에게 디엠으로 가요</small></div>';
+                    el.appendChild(box); var ta = box.querySelector('textarea'); ta.focus();
+                    var bye = function () { box.remove(); hold(false); };
+                    box.querySelector('[data-qx]').onclick = bye;
+                    box.onclick = function (e2) { if (e2.target === box) bye(); };
+                    box.querySelector('[data-qgo]').onclick = async function () {
+                        var v = ta.value.trim(); if (!v) return toast('답을 써 주세요');
+                        this.disabled = true;
+                        try { await act([{ t: 'dm', ckey: me.ckey, to: g.id, text: '[스토리 질문] ' + String(k.title || '').slice(0, 100) + '\n' + v, lid: uid() }]); toast('답을 보냈어요'); bye(); load(true); }
+                        catch (e3) { this.disabled = false; toast('못 보냈어요'); }
+                    };
+                }
+            };
+        });
         if (!s.mine && !s.seen) {             // 본 걸로 표시 (지금 계정으로)
             var c = cur(); s.seen = true;
             if (c) act([{ t: 'story_view', ckey: c.ckey, id: s.id }]).catch(function () {});
         }
     }
+    // ---- 스토리 꾸미기 (분할 레이아웃 · 칸 사진 위치/확대 · 배경 · 스티커). 사진은 따로 올리고 meta 에는 사진 번호만 둠
+    var SLAY = { '1': { n: 1, c: '1fr', r: '1fr' }, '2v': { n: 2, c: '1fr', r: '1fr 1fr' }, '2h': { n: 2, c: '1fr 1fr', r: '1fr' },
+        '3v': { n: 3, c: '1fr', r: '1fr 1fr 1fr' }, '4': { n: 4, c: '1fr 1fr', r: '1fr 1fr' }, '6': { n: 6, c: '1fr 1fr', r: '1fr 1fr 1fr' } };
+    var SBGS = ['linear-gradient(160deg,#833ab4,#fd1d1d 55%,#fcb045)', 'linear-gradient(160deg,#4f5bd5,#962fbf 50%,#d62976)', 'linear-gradient(160deg,#fbe9d7,#f6d5f7)',
+        'linear-gradient(160deg,#a1c4fd,#c2e9fb)', 'linear-gradient(160deg,#0f2027,#2c5364)', 'linear-gradient(160deg,#ffe259,#ffa751)', '#000000', '#ffffff', '#f2e8dc'];
+    var SCOL = ['#ffffff', '#000000', '#3897f0', '#70c050', '#fdcb5c', '#fd8d32', '#ed4956', '#d10869', '#a307ba', '#f8d7e0'];
+    var SFONT = { classic: '클래식', modern: '모던', neon: '네온', type: '타자기', strong: '스트롱', serif: '명조' };
+    var SPIC = {                           // 픽토그램 스티커 (이모지 대신)
+        heart: '<path d="M12 21s-8.5-5.1-9.7-10.6C1.5 6.6 4 3.6 7.3 3.6c2 0 3.6 1.1 4.7 2.8 1.1-1.7 2.7-2.8 4.7-2.8 3.3 0 5.8 3 5 6.8C20.5 15.9 12 21 12 21z"/>',
+        star: '<path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>',
+        spark: '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/>',
+        sun: '<circle cx="12" cy="12" r="4.6"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3M4.8 4.8l2.1 2.1M17.1 17.1l2.1 2.1M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+        moon: '<path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1z"/>',
+        note: '<path d="M20 3v12.6a3.2 3.2 0 1 1-2-3V7.2l-8 1.6v8.8a3.2 3.2 0 1 1-2-3V5.2z"/>',
+        flower: '<circle cx="12" cy="6.5" r="3.6"/><circle cx="17.2" cy="10.3" r="3.6"/><circle cx="15.2" cy="16.4" r="3.6"/><circle cx="8.8" cy="16.4" r="3.6"/><circle cx="6.8" cy="10.3" r="3.6"/><circle cx="12" cy="12" r="2.6" fill="#ffd54a"/>',
+        cloud: '<path d="M7 19a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.8 9.6 4.7 4.7 0 0 1 18 19z"/>',
+        bolt: '<path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.8h-6.6z"/>',
+        fire: '<path d="M12 22c-4.2 0-7-2.9-7-6.8 0-3.4 2.3-5.6 3.6-8 .4 1.6 1.3 2.8 2.5 3.4C11 6.6 12.5 4 15 2c-.3 3 1 5 2.4 6.9 1 1.4 1.6 2.9 1.6 4.8C19 18.6 16.2 22 12 22z"/>',
+        crown: '<path d="M3 7.5l4.5 4L12 4l4.5 7.5 4.5-4-1.8 11H4.8z"/>',
+        smile: '<circle cx="12" cy="12" r="10"/><circle cx="8.6" cy="10" r="1.4" fill="#000" fill-opacity=".7"/><circle cx="15.4" cy="10" r="1.4" fill="#000" fill-opacity=".7"/><path d="M7.8 14.2c1 1.9 2.5 2.8 4.2 2.8s3.2-.9 4.2-2.8" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="1.6" stroke-linecap="round"/>',
+        cam: '<path d="M3 8.5a2 2 0 0 1 2-2h2.4l1.7-2.5h5.8l1.7 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.6" fill="#000" fill-opacity=".3"/>',
+        cup: '<path d="M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2"/>'
+    };
+    var SKIC = {
+        pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+        link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>'
+    };
+    function hx(v, d) { return /^#[0-9a-f]{6}$/i.test(v || '') ? v : d; }
+    function sbg(v) { return SBGS.indexOf(v) >= 0 || /^#[0-9a-f]{6}$/i.test(v || '') ? v : SBGS[0]; }
+    function cl(v, a, b, d) { v = +v; return isFinite(v) ? Math.min(b, Math.max(a, v)) : d; }
+    function rgb(h) { return (h.replace('#', '').match(/.{2}/g) || ['ff', 'ff', 'ff']).map(function (x) { return parseInt(x, 16); }); }
+    function ink(h) { var c = rgb(h); return (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 160 ? '#000' : '#fff'; }
+    function sCells(m) {
+        var L = SLAY[m.layout] || SLAY['1']; m.cells = Array.isArray(m.cells) ? m.cells : [];
+        while (m.cells.length < L.n) m.cells.push({ i: -1, fx: .5, fy: .5, z: 1 });
+        return m.cells.slice(0, L.n);
+    }
+    function ktf(k) { return 'translate(-50%,-50%) rotate(' + cl(k.rot, -360, 360, 0) + 'deg) scale(' + cl(k.scale, .2, 6, 1) + ')'; }
+    function kTap(k) { return k.type === 'mention' || k.type === 'link' || k.type === 'question'; }
+    function kInner(k, pic, who) {
+        var t = String(k.text == null ? '' : k.text);
+        switch (k.type) {
+            case 'text': {
+                var col = hx(k.color, '#ffffff'), f = SFONT[k.font] ? k.font : 'classic', s;
+                if (f === 'neon') s = 'color:#fff;text-shadow:0 0 .06em #fff,0 0 .2em ' + col + ',0 0 .45em ' + col + ',0 0 .9em ' + col;
+                else if (k.bg === 'solid') s = 'background:' + col + ';color:' + ink(col);
+                else if (k.bg === 'soft') { var c = rgb(col); s = 'background:rgba(' + c.join(',') + ',.55);color:#fff'; }
+                else s = 'color:' + col;
+                return '<div class="k-text f-' + f + '" style="text-align:' + (['left', 'right'].indexOf(k.align) >= 0 ? k.align : 'center') + '"><span style="' + s + '">' + esc(t) + '</span></div>';
+            }
+            case 'pic': return '<svg viewBox="0 0 24 24" class="k-pic" style="color:' + hx(k.color, '#ed4956') + '" aria-hidden="true">' + (SPIC[k.k] || SPIC.heart) + '</svg>';
+            case 'mention': case 'hashtag': case 'location': case 'link': {
+                var sty = ['white', 'color', 'clear'].indexOf(k.style) >= 0 ? k.style : 'white';
+                var icon = k.type === 'location' ? '<span style="color:' + (sty === 'white' ? '#a033ff' : '#fff') + '">' + SKIC.pin + '</span>'
+                    : k.type === 'link' ? '<span style="color:' + (sty === 'white' ? '#0095f6' : '#fff') + '">' + SKIC.link + '</span>' : '';
+                var pre = k.type === 'mention' ? '@' : k.type === 'hashtag' ? '#' : '';
+                return '<div class="k-chip st-' + sty + ' c-' + k.type + '">' + icon + '<span class="k-gt g-' + k.type + '">' + esc((pre + t.replace(/^[@#]/, '')).toUpperCase()) + '</span></div>';
+            }
+            case 'music': {
+                var a = k.i >= 0 ? pic(k.i) : '';
+                return '<div class="k-music' + (k.style === 'dark' ? ' dark' : '') + '"><div class="mu-art">' + (a ? '<img ' + a + ' alt="">' : ic('spark')) + '</div><div class="mu-tx"><b>' + esc(k.title || '') + '</b><span>' + esc(k.artist || '') + '</span></div><div class="mu-eq"><i></i><i></i><i></i></div></div>';
+            }
+            case 'question': {
+                var qc = hx(k.color, '#ffffff');
+                return '<div class="k-q" style="background:' + qc + '">' + av(who || {}, 'q-av') + '<div class="q-title" style="color:' + ink(qc) + '">' + esc(k.title || '') + '</div><div class="q-in">' + esc(k.hint || '') + '</div></div>';
+            }
+            case 'image': { var p = k.i >= 0 ? pic(k.i) : ''; return p ? '<div class="k-img' + (k.frame ? ' framed' : '') + '"><img ' + p + ' alt=""></div>' : ''; }
+        }
+        return '';
+    }
+    function styHTML(m, pic, ed, who) {
+        var L = SLAY[m.layout] || SLAY['1'], gap = cl(m.gap, 0, 4, 0), cells = sCells(m), sel = ed ? SE.sel : {};
+        var g = '<div class="sty-g" style="grid-template-columns:' + L.c + ';grid-template-rows:' + L.r + ';gap:' + gap + 'cqw;' + (gap ? 'background:' + hx(m.gapColor, '#ffffff') : '') + '">' +
+            cells.map(function (c, i) {
+                var a = c.i >= 0 ? pic(c.i) : '';
+                return '<div class="sty-c' + (ed && L.n > 1 && sel.cell === i ? ' csel' : '') + '" data-cell="' + i + '"' + (!a && gap ? ' style="background:' + sbg(m.bg) + '"' : '') + '>' +
+                    (a ? '<img ' + a + ' alt="">' : ed && (L.n > 1 || !(m.stickers || []).length) ? '<div class="sty-e">' + ic('img') + '<span>사진 추가</span></div>' : '') + '</div>';
+            }).join('') + '</div>';
+        var ks = (Array.isArray(m.stickers) ? m.stickers : []).slice(0, 40).map(function (k) {
+            var inner = kInner(k, pic, who); if (!inner) return '';
+            return '<div class="sty-k' + (ed && sel.k === k.id ? ' ksel' : '') + (!ed && kTap(k) ? ' tap' : '') + '" data-kid="' + esc(k.id) + '" style="left:' + cl(k.x, -10, 110, 50) + '%;top:' + cl(k.y, -10, 110, 50) + '%;transform:' + ktf(k) + '">' + inner + '</div>';
+        }).join('');
+        return '<div class="sty"' + (ed ? ' id="seSty"' : '') + ' style="background:' + sbg(m.bg) + '">' + g + ks + '</div>';
+    }
+    function fitCell(el, c) {                  // 칸을 꽉 채우게 (cover) + 위치 fx · fy + 확대 z (그 점을 기준으로 키움 = 4layout 계산과 같음)
+        var im = el && el.querySelector('img'); if (!im) return;
+        var p = cl(c.fx, 0, 1, .5) * 100 + '% ' + cl(c.fy, 0, 1, .5) * 100 + '%';
+        im.style.objectPosition = p; im.style.transformOrigin = p; im.style.transform = 'scale(' + cl(c.z, 1, 5, 1) + ')';
+    }
+    function layCells(root, m) { var cs = sCells(m); $$('.sty-c', root).forEach(function (el, i) { fitCell(el, cs[i] || {}); }); }
+
+    var SE = null;                          // 꾸미는 중: { m, imgs:[base64], sel:{cell,k}, tab, c, el }
     function storyNew() {
         var c = cur(); if (!c) return;
-        var f = { img: '', text: '', bg: SBG[0] };
-        var draw = function () {
-            sheet('스토리 올리기', '<div class="sn-pv" style="background:' + f.bg + '">' + (f.img ? '<img src="data:image/jpeg;base64,' + f.img + '" alt="">' : '') +
-                '<textarea id="snTxt" maxlength="300" placeholder="' + (f.img ? '사진에 붙일 말 (선택)' : '하고 싶은 말') + '">' + esc(f.text) + '</textarea></div>' +
-                (f.img ? '' : '<div class="sn-bg">' + SBG.map(function (b) { return '<button type="button" data-snbg="' + b + '" style="background:' + b + '"' + (b === f.bg ? ' class="on"' : '') + ' aria-label="배경색"></button>'; }).join('') + '</div>') +
-                '<div class="sn-b"><label class="pill">' + ic('img') + '<span>' + (f.img ? '사진 바꾸기' : '사진 고르기') + '</span><input type="file" accept="image/*" id="snFile" hidden></label>' +
-                (f.img ? '<button type="button" class="pill" id="snNoImg">' + ic('x') + '<span>사진 빼기</span></button>' : '') + '</div>' +
-                '<p class="sn-note">@' + esc(c.handle) + ' 계정으로 올려요 · 24시간 뒤 사라져요</p><button type="button" class="pill pri sn-go" id="snGo">올리기</button>');
-            var t = $('#snTxt'); t.oninput = function () { f.text = t.value; };
-            $$('[data-snbg]').forEach(function (b) { b.onclick = function () { f.bg = b.dataset.snbg; draw(); }; });
-            $('#snFile').onchange = async function () { var x = this.files && this.files[0]; if (!x) return; try { f.img = await shrink(x, 1440); draw(); } catch (e) { toast('사진을 못 읽었어요'); } };
-            if ($('#snNoImg')) $('#snNoImg').onclick = function () { f.img = ''; draw(); };
-            $('#snGo').onclick = async function () {
-                var b = this; if (!f.img && !f.text.trim()) return toast('사진이나 글을 넣어 주세요');
-                b.disabled = true;
-                try { await act([{ t: 'story', ckey: c.ckey, lid: uid(), text: f.text.trim(), bg: f.img ? '' : f.bg, image: f.img || undefined }]); closeSheet(); toast('스토리를 올렸어요'); load(true); }
-                catch (e) { b.disabled = false; toast('못 올렸어요. 서버 규칙(sql.html)을 다시 돌렸는지 확인해 주세요', 2800); }
-            };
+        var el = document.createElement('div'); el.className = 'se'; document.body.appendChild(el); document.body.classList.add('stv-on');
+        SE = { m: { v: 1, layout: '1', gap: 0, gapColor: '#ffffff', bg: SBGS[0], cells: [], stickers: [] }, imgs: [], sel: { cell: 0, k: null }, tab: 'lay', c: c, el: el, ptr: new Map(), g: null };
+        el.innerHTML = '<header class="se-h"><button type="button" class="ic" data-sex aria-label="닫기">' + ic('x') + '</button><b>스토리 꾸미기</b><button type="button" class="pill pri sm" data-sego>올리기</button></header>' +
+            '<div class="se-stage" id="seStage"></div><nav class="se-tabs" id="seTabs"></nav><div class="se-p" id="seP"></div>' +
+            '<input type="file" accept="image/*" id="seFile" hidden>';
+        el.querySelector('[data-sex]').onclick = async function () {
+            if ((SE.imgs.length || SE.m.stickers.length) && !(await ask('꾸민 스토리를 버릴까요?'))) return;
+            seClose();
         };
-        draw();
+        el.querySelector('[data-sego]').onclick = function () { seGo(this); };
+        $('#seFile').onchange = async function () {
+            var f = this.files && this.files[0], to = SE.fileTo; this.value = ''; if (!f || !to) return;
+            if (seUsed().length >= 8 && !(to.cell != null && sCells(SE.m)[to.cell].i >= 0)) return toast('사진은 8장까지 넣을 수 있어요');
+            try { var b = await shrink(f, to.max || 1080, 480000); } catch (e) { return toast('사진을 못 읽었어요'); }
+            SE.imgs.push(b); var i = SE.imgs.length - 1;
+            if (to.cell != null) { var cc = sCells(SE.m)[to.cell]; cc.i = i; cc.fx = .5; cc.fy = .5; cc.z = 1; SE.sel.cell = to.cell; SE.tab = 'photo'; }
+            else if (to.k) { var k = seK(to.k); if (k) k.i = i; }
+            else { var nk = seNewK('image', { i: i }); SE.m.stickers.push(nk); SE.sel.k = nk.id; }
+            seDraw();
+        };
+        seDraw();
+    }
+    function seClose() { if (!SE) return; SE.el.remove(); SE = null; document.body.classList.remove('stv-on'); }
+    function seK(id) { return (SE.m.stickers || []).filter(function (k) { return k.id === id; })[0]; }
+    function seUsed() {
+        var u = {}; sCells(SE.m).forEach(function (c) { if (c.i >= 0) u[c.i] = 1; });
+        SE.m.stickers.forEach(function (k) { if (k.i >= 0) u[k.i] = 1; });
+        return Object.keys(u);
+    }
+    function sePic(i) { return SE.imgs[i] ? 'src="data:image/jpeg;base64,' + SE.imgs[i] + '"' : ''; }
+    function sePick(to) { SE.fileTo = to; $('#seFile').click(); }
+    function seNewK(type, extra) {
+        var n = SE.m.stickers.length, base = { id: uid(), type: type, x: 50 + (n % 3 - 1) * 8, y: 20 + (n % 5) * 15, scale: 1, rot: 0 };
+        var d = {
+            text: { text: '텍스트 입력', font: 'classic', color: '#ffffff', bg: 'none', align: 'center' },
+            pic: { k: 'heart', color: '#ed4956' },
+            mention: { text: SE.c.handle, style: 'white' }, hashtag: { text: '해시태그', style: 'white' },
+            location: { text: '서울', style: 'white' }, link: { text: 'LINK', url: '', style: 'white' },
+            music: { title: '노래 제목', artist: '아티스트', i: -1, style: '' },
+            question: { title: '나에게 질문하세요', hint: '답변 입력...', color: '#ffffff' },
+            image: { i: -1, frame: true }
+        }[type];
+        return Object.assign(base, d, extra || {});
+    }
+    function seDraw() { seStage(); seTabs(); sePanel(); }
+    function seStage() {
+        var box = $('#seStage'); box.innerHTML = styHTML(SE.m, sePic, true, SE.c);
+        var s = $('#seSty'); paintImgs(s); layCells(s, SE.m);
+        s.onpointerdown = seDown; s.onpointermove = seMove; s.onpointerup = s.onpointercancel = seUp; s.onwheel = seWheel;
+    }
+    function seTabs() {
+        var T = [['lay', 'grid', '레이아웃'], ['bg', 'sun', '배경'], ['photo', 'img', '사진'], ['text', 'add', '텍스트'], ['stk', 'spark', '스티커']];
+        $('#seTabs').innerHTML = T.map(function (t) { return '<button type="button" data-setab="' + t[0] + '"' + (!SE.sel.k && SE.tab === t[0] ? ' class="on"' : '') + '>' + ic(t[1]) + '<span>' + t[2] + '</span></button>'; }).join('');
+        $$('[data-setab]', $('#seTabs')).forEach(function (b) {
+            b.onclick = function () {
+                var t = b.dataset.setab; SE.sel.k = null;
+                if (t === 'text') { var k = seNewK('text'); SE.m.stickers.push(k); SE.sel.k = k.id; seDraw(); var ta = $('#seP [data-kf="text"]'); if (ta) { ta.focus(); ta.select(); } return; }
+                SE.tab = t; seDraw();
+            };
+        });
+    }
+    function seSw(list, curV, attr) { return list.map(function (c) { return '<button type="button" ' + attr + '="' + esc(c) + '" style="background:' + c + '"' + (c === curV ? ' class="on"' : '') + '></button>'; }).join(''); }
+    function seChips(key, opts, k) { return '<div class="se-chips">' + Object.keys(opts).map(function (v) { return '<button type="button" data-kset="' + key + '" data-v="' + esc(v) + '"' + (String(k[key]) === v ? ' class="on"' : '') + '>' + opts[v] + '</button>'; }).join('') + '</div>'; }
+    function sePanel() {
+        var p = $('#seP'), m = SE.m, h = '';
+        var k = SE.sel.k && seK(SE.sel.k);
+        if (k) return seKPanel(p, k);
+        if (SE.tab === 'lay') {
+            h = '<h4>나누기</h4><div class="se-lays">' + ['1', '2v', '2h', '3v', '4', '6'].map(function (key) { var L = SLAY[key]; return '<button type="button" data-lay="' + key + '"' + (key === m.layout ? ' class="on"' : '') + ' style="grid-template-columns:' + L.c + ';grid-template-rows:' + L.r + '" aria-label="' + L.n + '칸">' + new Array(L.n + 1).join('<i></i>') + '</button>'; }).join('') + '</div>' +
+                (SLAY[m.layout].n > 1 ? '<h4>칸 사이 간격</h4><input type="range" min="0" max="4" step="0.2" value="' + cl(m.gap, 0, 4, 0) + '" data-segap>' +
+                    '<h4>간격 색</h4><div class="se-sw">' + seSw(['#ffffff', '#000000', '#f2e8dc'], m.gapColor, 'data-segc') + '<input type="color" value="' + hx(m.gapColor, '#ffffff') + '" data-segcc aria-label="직접 고르기"></div>' : '');
+        } else if (SE.tab === 'bg') {
+            h = '<h4>배경</h4><div class="se-sw">' + seSw(SBGS, m.bg, 'data-sebg') + '<input type="color" value="' + (/^#/.test(m.bg) ? m.bg : '#222222') + '" data-sebgc aria-label="직접 고르기"></div><p class="se-note">사진이 없는 칸 · 빈 곳에 보여요</p>';
+        } else if (SE.tab === 'photo') {
+            var cs = sCells(m), c = cs[SE.sel.cell] || cs[0]; if (!cs[SE.sel.cell]) SE.sel.cell = 0;
+            h = (cs.length > 1 ? '<h4>칸 고르기</h4><div class="se-cells">' + cs.map(function (x, i) { return '<button type="button" data-secell="' + i + '"' + (i === SE.sel.cell ? ' class="on"' : '') + (x.i >= 0 ? ' style="background-image:url(data:image/jpeg;base64,' + SE.imgs[x.i] + ')"' : '') + '>' + (x.i >= 0 ? '' : i + 1) + '</button>'; }).join('') + '</div>' : '') +
+                '<div class="se-row"><button type="button" class="pill sm" data-sepick>' + ic('img') + '<span>' + (c.i >= 0 ? '사진 바꾸기' : '사진 넣기') + (cs.length > 1 ? ' (' + (SE.sel.cell + 1) + '번 칸)' : '') + '</span></button>' +
+                (c.i >= 0 ? '<button type="button" class="pill sm" data-seclr>' + ic('x') + '<span>비우기</span></button>' : '') + '</div>' +
+                (c.i >= 0 ? '<h4>확대</h4><input type="range" min="1" max="5" step="0.01" value="' + cl(c.z, 1, 5, 1) + '" data-sez><p class="se-note">사진을 끌면 위치가, 두 손가락(컴퓨터는 휠)으로 확대돼요</p>' : '<p class="se-note">빈 칸을 눌러도 사진을 넣을 수 있어요</p>');
+        } else if (SE.tab === 'stk') {
+            var S = [['mention', 'user', '멘션'], ['hashtag', 'grid', '해시태그'], ['location', 'globe', '위치'], ['link', 'out', '링크'], ['music', 'spark', '음악'], ['question', 'help', '질문'], ['image', 'img', '사진']];
+            h = '<h4>스티커</h4><div class="se-stk">' + S.map(function (x) { return '<button type="button" data-seadd="' + x[0] + '">' + ic(x[1]) + '<span>' + x[2] + '</span></button>'; }).join('') + '</div>' +
+                '<h4>그림</h4><div class="se-pics">' + Object.keys(SPIC).map(function (n) { return '<button type="button" data-sepic="' + n + '" aria-label="' + n + '"><svg viewBox="0 0 24 24" class="k-pic" style="color:' + ({ heart: '#ed4956', star: '#fdcb5c', spark: '#fdcb5c', sun: '#fd8d32', moon: '#fdcb5c', note: '#a307ba', flower: '#f78fb3', cloud: '#a1c4fd', bolt: '#fdcb5c', fire: '#fd8d32', crown: '#fdcb5c', smile: '#fdcb5c', cam: '#3897f0', cup: '#b07b52' }[n] || '#ed4956') + '">' + SPIC[n] + '</svg></button>'; }).join('') + '</div>';
+        }
+        p.innerHTML = h;
+        $$('[data-lay]', p).forEach(function (b) { b.onclick = function () { m.layout = b.dataset.lay; if (SE.sel.cell >= SLAY[m.layout].n) SE.sel.cell = 0; seDraw(); }; });
+        var gp = p.querySelector('[data-segap]'); if (gp) gp.oninput = function () { m.gap = +gp.value; seStage(); };
+        $$('[data-segc]', p).forEach(function (b) { b.onclick = function () { m.gapColor = b.dataset.segc; seDraw(); }; });
+        var gc = p.querySelector('[data-segcc]'); if (gc) gc.oninput = function () { m.gapColor = gc.value; seStage(); };
+        $$('[data-sebg]', p).forEach(function (b) { b.onclick = function () { m.bg = b.dataset.sebg; seDraw(); }; });
+        var bc = p.querySelector('[data-sebgc]'); if (bc) bc.oninput = function () { m.bg = bc.value; seStage(); };
+        $$('[data-secell]', p).forEach(function (b) { b.onclick = function () { SE.sel.cell = +b.dataset.secell; seDraw(); }; });
+        var pk = p.querySelector('[data-sepick]'); if (pk) pk.onclick = function () { sePick({ cell: SE.sel.cell }); };
+        var cr = p.querySelector('[data-seclr]'); if (cr) cr.onclick = function () { sCells(m)[SE.sel.cell].i = -1; seDraw(); };
+        var z = p.querySelector('[data-sez]'); if (z) z.oninput = function () { var c = sCells(m)[SE.sel.cell]; c.z = +z.value; fitCell($('#seSty .sty-c[data-cell="' + SE.sel.cell + '"]'), c); };
+        $$('[data-seadd]', p).forEach(function (b) {
+            b.onclick = function () {
+                var t = b.dataset.seadd;
+                if (t === 'image') { if (seUsed().length >= 8) return toast('사진은 8장까지 넣을 수 있어요'); return sePick({ max: 900 }); }
+                var k = seNewK(t); SE.m.stickers.push(k); SE.sel.k = k.id; seDraw();
+            };
+        });
+        $$('[data-sepic]', p).forEach(function (b) { b.onclick = function () { var k = seNewK('pic', { k: b.dataset.sepic, color: b.querySelector('svg').style.color ? rgbHex(b.querySelector('svg').style.color) : '#ed4956', scale: 1.6 }); SE.m.stickers.push(k); SE.sel.k = k.id; seDraw(); }; });
+    }
+    function rgbHex(s) { var m = /(\d+),\s*(\d+),\s*(\d+)/.exec(s || ''); return m ? '#' + [m[1], m[2], m[3]].map(function (x) { return ('0' + (+x).toString(16)).slice(-2); }).join('') : (hx(s, '#ed4956')); }
+    function seKPanel(p, k) {
+        var cols = function (key) { return '<div class="se-sw sm">' + SCOL.map(function (c) { return '<button type="button" data-kset="' + key + '" data-v="' + c + '" style="background:' + c + '"' + (k[key] === c ? ' class="on"' : '') + '></button>'; }).join('') + '<input type="color" value="' + hx(k[key], '#ffffff') + '" data-kf="' + key + '" aria-label="직접 고르기"></div>'; };
+        var inp = function (key, lab, ta) { return '<label class="se-f"><span>' + lab + '</span>' + (ta ? '<textarea rows="2" data-kf="' + key + '">' + esc(k[key] || '') + '</textarea>' : '<input type="text" data-kf="' + key + '" value="' + esc(k[key] || '') + '">') + '</label>'; };
+        var f = '';
+        switch (k.type) {
+            case 'text': f = inp('text', '문구', 1) + '<h4>글꼴</h4>' + seChips('font', SFONT, k) + '<h4>색</h4>' + cols('color') + '<h4>배경</h4>' + seChips('bg', { none: '없음', solid: '색 배경', soft: '반투명' }, k) + '<h4>정렬</h4>' + seChips('align', { left: '왼쪽', center: '가운데', right: '오른쪽' }, k); break;
+            case 'pic': f = '<h4>그림</h4><div class="se-pics sm">' + Object.keys(SPIC).map(function (n) { return '<button type="button" data-kset="k" data-v="' + n + '"' + (k.k === n ? ' class="on"' : '') + '><svg viewBox="0 0 24 24" class="k-pic" style="color:' + hx(k.color, '#ed4956') + '">' + SPIC[n] + '</svg></button>'; }).join('') + '</div><h4>색</h4>' + cols('color'); break;
+            case 'mention': case 'hashtag': case 'location': case 'link':
+                f = inp('text', { mention: '아이디', hashtag: '해시태그', location: '장소', link: '링크 글자' }[k.type]) + (k.type === 'link' ? inp('url', '주소 (https://…)') : '') +
+                    '<h4>모양</h4>' + seChips('style', { white: '흰 배경', color: '컬러 배경', clear: '투명' }, k) + (k.type === 'mention' ? '<p class="se-note">보는 사람이 누르면 그 계정 프로필로 가요</p>' : ''); break;
+            case 'music': f = inp('title', '제목') + inp('artist', '아티스트') + '<div class="se-row"><button type="button" class="pill sm" data-kcover>' + ic('img') + '<span>앨범 커버</span></button></div><h4>모양</h4>' + seChips('style', { '': '밝게', dark: '어둡게' }, k); break;
+            case 'question': f = inp('title', '질문', 1) + inp('hint', '입력칸 글자') + '<h4>카드 색</h4>' + cols('color') + '<p class="se-note">보는 사람이 누르면 답을 디엠으로 보내요</p>'; break;
+            case 'image': f = '<label class="se-chk"><input type="checkbox" data-kf="frame"' + (k.frame ? ' checked' : '') + '> 흰 테두리 (폴라로이드)</label>'; break;
+        }
+        p.innerHTML = '<div class="se-kh"><b>스티커 편집</b><button type="button" class="pill sm pri" data-kdone>완료</button></div>' + f +
+            '<h4>크기</h4><input type="range" min="0.2" max="6" step="0.01" value="' + cl(k.scale, .2, 6, 1) + '" data-kf="scale">' +
+            '<h4>회전</h4><input type="range" min="-180" max="180" step="1" value="' + cl(k.rot, -180, 180, 0) + '" data-kf="rot">' +
+            '<div class="se-row wrap"><button type="button" class="pill sm" data-kact="front">맨 앞으로</button><button type="button" class="pill sm" data-kact="back">맨 뒤로</button>' +
+            '<button type="button" class="pill sm" data-kact="dup">복제</button><button type="button" class="pill sm" data-kact="center">가운데로</button><button type="button" class="pill sm danger" data-kact="del">' + ic('trash') + '<span>지우기</span></button></div>';
+        var node = function () { return $('#seSty [data-kid="' + k.id + '"]'); };
+        var redraw = function () { var n = node(); if (!n) return seStage(); n.innerHTML = kInner(k, sePic, SE.c); n.style.transform = ktf(k); paintImgs(n); };
+        $$('[data-kf]', p).forEach(function (el) {
+            el.oninput = el.onchange = function () {
+                var f2 = el.dataset.kf; k[f2] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value.slice(0, f2 === 'url' || f2 === 'text' || f2 === 'title' ? 300 : 120);
+                redraw();
+            };
+        });
+        $$('[data-kset]', p).forEach(function (b) { b.onclick = function () { k[b.dataset.kset] = b.dataset.v; redraw(); seKPanel(p, k); }; });
+        p.querySelector('[data-kdone]').onclick = function () { SE.sel.k = null; seDraw(); };
+        var cv = p.querySelector('[data-kcover]'); if (cv) cv.onclick = function () { if (k.i < 0 && seUsed().length >= 8) return toast('사진은 8장까지 넣을 수 있어요'); sePick({ k: k.id, max: 500 }); };
+        $$('[data-kact]', p).forEach(function (b) {
+            b.onclick = function () {
+                var L = SE.m.stickers, i = L.indexOf(k), a = b.dataset.kact;
+                if (a === 'front') { L.splice(i, 1); L.push(k); }
+                else if (a === 'back') { L.splice(i, 1); L.unshift(k); }
+                else if (a === 'dup') { var d = JSON.parse(JSON.stringify(k)); d.id = uid(); d.x = cl(k.x + 6, -10, 110, 50); d.y = cl(k.y + 6, -10, 110, 50); L.push(d); SE.sel.k = d.id; }
+                else if (a === 'center') { k.x = 50; k.y = 50; }
+                else if (a === 'del') { L.splice(i, 1); SE.sel.k = null; }
+                seDraw();
+            };
+        });
+    }
+    // 끌기 · 두 손가락 (스티커: 옮기기 · 크기 · 회전, 칸 사진: 위치 · 확대)
+    function seDown(e) {
+        var s = $('#seSty'), kEl = e.target.closest('.sty-k'), cEl = e.target.closest('.sty-c');
+        SE.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { s.setPointerCapture(e.pointerId); } catch (x) {}
+        var g = SE.g;
+        if (SE.ptr.size === 2 && g) {
+            var v = Array.from(SE.ptr.values()), a = v[0], b = v[1];
+            g.pinch = { d: Math.hypot(b.x - a.x, b.y - a.y), ang: Math.atan2(b.y - a.y, b.x - a.x) };
+            if (g.kind === 'k') { var k0 = seK(g.id); g.pinch.scale = k0.scale; g.pinch.rot = k0.rot; } else g.pinch.z = sCells(SE.m)[g.i].z;
+            return;
+        }
+        if (kEl) {
+            var k = seK(kEl.dataset.kid); if (!k) return;
+            var ch = SE.sel.k !== k.id; SE.sel.k = k.id;
+            SE.g = { kind: 'k', id: k.id, el: kEl, sx: e.clientX, sy: e.clientY, x0: k.x, y0: k.y, moved: false };
+            $$('.sty-k.ksel', s).forEach(function (x) { x.classList.remove('ksel'); }); kEl.classList.add('ksel');
+            if (ch) { seTabs(); sePanel(); }
+        } else if (cEl) {
+            var i = +cEl.dataset.cell, c = sCells(SE.m)[i], had = !!SE.sel.k;
+            if (had) { SE.sel.k = null; $$('.sty-k.ksel', s).forEach(function (x) { x.classList.remove('ksel'); }); }
+            if (SE.sel.cell !== i || had) { SE.sel.cell = i; if (c.i >= 0 || SLAY[SE.m.layout].n > 1) SE.tab = 'photo'; $$('.sty-c', s).forEach(function (x, j) { x.classList.toggle('csel', j === i && SLAY[SE.m.layout].n > 1); }); seTabs(); sePanel(); }
+            SE.g = { kind: 'cell', i: i, el: cEl, sx: e.clientX, sy: e.clientY, fx0: c.fx, fy0: c.fy, moved: false, empty: c.i < 0, desel: had, img: cEl.querySelector('img') };
+        }
+    }
+    function seMove(e) {
+        var g = SE && SE.g; if (!g || !SE.ptr.has(e.pointerId)) return;
+        SE.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (SE.ptr.size >= 2 && g.pinch) {
+            var v = Array.from(SE.ptr.values()), a = v[0], b = v[1], d = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+            if (g.kind === 'k') { var k = seK(g.id); k.scale = cl(g.pinch.scale * d / g.pinch.d, .2, 6, 1); k.rot = Math.round(g.pinch.rot + (ang - g.pinch.ang) * 180 / Math.PI); g.el.style.transform = ktf(k); }
+            else { var c = sCells(SE.m)[g.i]; c.z = cl(g.pinch.z * d / g.pinch.d, 1, 5, 1); fitCell(g.el, c); }
+            g.moved = true; return;
+        }
+        var dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
+        if (g.kind === 'k') {
+            var r = $('#seSty').getBoundingClientRect(), k2 = seK(g.id);
+            k2.x = cl(g.x0 + dx / r.width * 100, -10, 110, 50); k2.y = cl(g.y0 + dy / r.height * 100, -10, 110, 50);
+            g.el.style.left = k2.x + '%'; g.el.style.top = k2.y + '%';
+        } else if (g.img && g.img.naturalWidth) {
+            var c2 = sCells(SE.m)[g.i], cw = g.el.clientWidth, chh = g.el.clientHeight, base = Math.max(cw / g.img.naturalWidth, chh / g.img.naturalHeight) * cl(c2.z, 1, 5, 1);
+            var ox = g.img.naturalWidth * base - cw, oy = g.img.naturalHeight * base - chh;
+            if (ox > .5) c2.fx = cl(g.fx0 - dx / ox, 0, 1, .5);
+            if (oy > .5) c2.fy = cl(g.fy0 - dy / oy, 0, 1, .5);
+            fitCell(g.el, c2);
+        }
+    }
+    function seUp(e) {
+        if (!SE) return; SE.ptr.delete(e.pointerId);
+        var g = SE.g; if (!g) return;
+        if (SE.ptr.size === 1 && g.pinch) {
+            var p = Array.from(SE.ptr.values())[0]; g.pinch = null; g.sx = p.x; g.sy = p.y;
+            if (g.kind === 'k') { var k = seK(g.id); g.x0 = k.x; g.y0 = k.y; } else { var c = sCells(SE.m)[g.i]; g.fx0 = c.fx; g.fy0 = c.fy; }
+            return;
+        }
+        if (SE.ptr.size) return;
+        SE.g = null;
+        if (g.kind === 'cell' && !g.moved && g.empty && !g.desel) sePick({ cell: g.i });
+        if (g.kind === 'k' || (g.kind === 'cell' && g.moved)) sePanel();
+    }
+    function seWheel(e) {
+        var kEl = e.target.closest('.sty-k'), cEl = e.target.closest('.sty-c');
+        if (kEl) { e.preventDefault(); var k = seK(kEl.dataset.kid); if (!k) return; if (e.shiftKey) k.rot = Math.round(k.rot + (e.deltaY || e.deltaX) * .2); else k.scale = cl(k.scale * Math.exp(-e.deltaY * .0015), .2, 6, 1); kEl.style.transform = ktf(k); }
+        else if (cEl && cEl.querySelector('img')) { e.preventDefault(); var c = sCells(SE.m)[+cEl.dataset.cell]; c.z = cl(c.z * Math.exp(-e.deltaY * .0015), 1, 5, 1); fitCell(cEl, c); var z = $('#seP [data-sez]'); if (z) z.value = c.z; }
+    }
+    async function seGo(b) {
+        var used = [], map = {}, m = JSON.parse(JSON.stringify(SE.m));
+        var u = function (i) { if (!(i >= 0) || !SE.imgs[i]) return -1; if (!(i in map)) { map[i] = used.length; used.push(SE.imgs[i]); } return map[i]; };
+        m.cells = sCells(m).map(function (c) { return { i: u(c.i), fx: +(+c.fx).toFixed(3), fy: +(+c.fy).toFixed(3), z: +(+c.z).toFixed(3) }; });
+        m.stickers = m.stickers.filter(function (k) { if ('i' in k) k.i = u(k.i); k.x = +(+k.x).toFixed(2); k.y = +(+k.y).toFixed(2); k.scale = +(+k.scale).toFixed(3); return k.type !== 'image' || k.i >= 0; });
+        if (!used.length && !m.stickers.length) return toast('사진이나 스티커를 넣어 주세요');
+        var txt = m.stickers.filter(function (k) { return k.type === 'text' || k.type === 'question'; }).map(function (k) { return k.text || k.title || ''; }).join(' ').replace(/\s+/g, ' ').trim();
+        b.disabled = true; b.textContent = '올리는 중…';
+        try {
+            await act([{ t: 'story', ckey: SE.c.ckey, lid: uid(), text: txt.slice(0, 300), bg: '', images: used, meta: m }]);
+            seClose(); toast('스토리를 올렸어요'); load(true);
+        } catch (e) { b.disabled = false; b.textContent = '올리기'; toast('못 올렸어요. 서버 규칙(sql.html)을 다시 돌렸는지 확인해 주세요', 2800); }
     }
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
     function postHTML(p, full) {
