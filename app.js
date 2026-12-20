@@ -156,20 +156,22 @@
     // ---------------------------------------------------------------- 서버 상태
     var st = null, loading = false, loadAt = 0;
     var acc = {}, mineIds = {}, people = {}, extra = {};   // id → 계정
-    var stVer = null, noVer = false;
+    var stVer = null, noVer = false, loadErr = '';
     async function load(force, bg) {           // bg: 저절로 하는 새로고침 (글 쓰는 중이면 화면을 다시 안 그림)
         if (!sess() || loading || (!force && Date.now() - loadAt < 20000)) return;
         loading = true;
         try {
             var v = null;                                   // 바뀐 게 없으면 큰 상태를 다시 안 받음 (서버 전송량 절약). 5분에 한 번은 그래도 새로
             if (!noVer) try { v = await rpc('zz_ver', {}); } catch (e) { v = null; if (e.status === 404) noVer = true; }   // SQL 을 아직 안 돌렸으면 예전처럼
-            if (st && (bg || !force) && (v ? v === stVer && Date.now() - loadAt < 300000 : Date.now() - loadAt < 120000)) { loading = false; return; }
+            // 저절로 하는 새로고침: 바뀐 게 있어도 디엠 방이면 30초, 아니면 3분에 한 번만 큰 상태를 받음 (누가 뭘 하든 바뀌는 표시라 자주 받으면 전송량이 폭발)
+            var gap = Date.now() - loadAt, dmv = view.p === 'dmt' || view.p === 'dmg';
+            if (st && (bg || !force) && (v ? (v === stVer ? gap < 600000 : gap < (dmv ? 30000 : 180000)) : gap < 300000)) { loading = false; return; }
             st = await rpc('zz_state', {}) || {};
-            stVer = v; loadAt = Date.now(); build();
+            stVer = v; loadAt = Date.now(); loadErr = ''; build();
             if (!myAccs().length) view = { p: 'setup' };
             if ((bg || !force) && writing()) pendR = true; else render();
             if (myAccs().length && !newsDone) { newsDone = true; if (kept('zu_news') !== NEWS[0].v) setTimeout(function () { if (!document.querySelector('.nwp, .stv') && $('#sheet').hidden) newsPop(); }, 1200); }
-        } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
+        } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); loadErr = String(e.status || e.code || 'error'); if (!st) render(); } }
         loading = false;
     }
     function build() {
@@ -331,7 +333,8 @@
         var m = $('#main');
         document.body.dataset.view = view.p || '';           // 설정 · 가이드 화면은 페이퍼로지 글꼴
         if (!sess()) { $('#nav').hidden = true; return renderLogin(m); }
-        if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
+        if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = loadErr ? '<div class="empty"><b>서버가 지금 답을 못 하고 있어요</b><small>잠시 뒤 저절로 다시 해 봐요 (오류 ' + esc(loadErr) + ')</small><button type="button" class="pill" id="reTry" style="margin-top:12px">다시 해 보기</button></div>' : '<p class="empty">불러오는 중…</p>';
+            var rt = $('#reTry'); if (rt) rt.onclick = function () { loadErr = ''; render(); }; else load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
         var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, dmg: renderGroup, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, news: renderNews, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;

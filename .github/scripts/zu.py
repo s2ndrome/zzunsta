@@ -1332,11 +1332,11 @@ def main(quiet=False):
 if __name__ == '__main__':
     if '--loop' in sys.argv:                        # 1분마다 계속 확인 (GitHub 예약 실행이 잘 안 와서). 끝나면 워크플로가 다음 실행을 이어 붙임
         END = time.time() + float(os.environ.get('ZU_LOOP_MIN') or 330) * 60
-        print('1분마다 확인 시작')
+        print('3분마다 확인 시작')
         rounds = 0
         while True:
             rounds += 1
-            if rounds % 15 == 0:
+            if rounds % 5 == 0:
                 print(time.strftime('%H:%M ') + f'계속 도는 중 ({rounds}바퀴)')
             DEADLINE = time.time() + 10 * 60
             ERR.clear()
@@ -1345,9 +1345,9 @@ if __name__ == '__main__':
                 main(quiet=True)
             except Exception as e:
                 print('한 바퀴 오류', type(e).__name__)
-            if time.time() + 75 > END:
+            if time.time() + 195 > END:
                 break
-            time.sleep(60)
+            time.sleep(180)                         # 3분마다 (1분마다면 서버 전송량이 너무 많음: 바퀴마다 주인별 큰 상태를 받음)
         print('이번 실행 끝')
     else:
         main()
