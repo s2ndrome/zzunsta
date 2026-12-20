@@ -1,0 +1,13 @@
+# 임시 점검 (개수만 찍음). 쓰고 나면 지움
+name: diag
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/diag_dup.py
+        env:
+          SB_SERVICE: ${{ secrets.SUPABASE_SERVICE_KEY }}
