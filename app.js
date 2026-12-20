@@ -569,7 +569,7 @@
     function storyBar() {
         var gs = storyGroups(), c = cur(), mineG = gs.filter(function (x) { return c && x.id === c.id; })[0];
         var me = c ? '<button type="button" class="story" data-story="' + (mineG ? esc(c.id) : '+') + '"><span class="' + (mineG ? 'ring' : 'ring none') + '">' + av(c, 'st-av') + '</span>' +
-            (mineG ? '' : '<i class="st-add">' + ic('plus') + '</i>') + '<span>내 스토리</span></button>' : '';
+            '<i class="st-add"' + (mineG ? ' data-snew="1" role="button" aria-label="스토리 더 올리기"' : '') + '>' + ic('plus') + '</i><span>내 스토리</span></button>' : '';
         return '<div class="stories">' + me + gs.filter(function (x) { return !(c && x.id === c.id); }).map(function (x) {
             var a = acc[x.id] || {};
             return '<button type="button" class="story" data-story="' + esc(x.id) + '"><span class="ring' + (x.unseen ? '' : ' seen') + '">' + av(a, 'st-av') + '</span><span>' + esc(a.handle || '') + '</span></button>';
@@ -577,7 +577,7 @@
     }
     function bindStories(m) {
         $$('[data-story]', m).forEach(function (b) {
-            b.onclick = function () { if (b.dataset.story === '+') storyNew(); else storyOpen(b.dataset.story); };
+            b.onclick = function (e) { if (b.dataset.story === '+' || (e.target.closest && e.target.closest('[data-snew]'))) storyNew(); else storyOpen(b.dataset.story); };
         });
     }
     var stv = null;                        // 보는 중인 스토리 { gs, gi, si, t, el }
@@ -614,6 +614,7 @@
         el.innerHTML = '<div class="stv-card"><div class="stv-bars">' + bars + '</div>' +
             '<header><button type="button" class="stv-who" data-sprof="' + esc(g.id) + '">' + av(a, 'sm') + '<b>' + esc(a.handle || '') + '</b><small>' + when(s.at) + '</small></button>' +
             (s.mine ? '<button type="button" class="ic" data-sdel="1" aria-label="지우기">' + ic('trash') + '</button>' : '') +
+            (s.mine && !g.hl ? '<button type="button" class="ic" data-snew2="1" aria-label="스토리 더 올리기">' + ic('add') + '</button>' : '') +
             (s.mine ? '<button type="button" class="ic" data-shl="1" aria-label="하이라이트">' + ic(s.hl ? 'star' : 'starp') + '</button>' : '') +
             '<button type="button" class="ic" data-sx="1" aria-label="닫기">' + ic('x') + '</button></header>' +
             '<div class="stv-body">' + body + '<button type="button" class="stv-l" aria-label="이전"></button><button type="button" class="stv-r" aria-label="다음"></button></div>' +
@@ -634,6 +635,7 @@
                 if (!g.list.length) return storyClose(); if (stv.si >= g.list.length) stv.si = g.list.length - 1; storyShow(); }
             catch (e) { toast('못 지웠어요'); hold(false); }
         };
+        var sn2 = el.querySelector('[data-snew2]'); if (sn2) sn2.onclick = function () { storyClose(); storyNew(); };
         var hb2 = el.querySelector('[data-shl]'); if (hb2) hb2.onclick = function () {        // 하이라이트에 넣기 · 빼기 (넣으면 24시간 지나도 프로필에 남음)
             hold(true);
             var have = []; ((st && st.stories) || []).forEach(function (x) { if (x.account === g.id && x.hl && have.indexOf(x.hl) < 0) have.push(x.hl); });
