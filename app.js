@@ -229,30 +229,58 @@
     function handle(id) { var a = acc[id]; return a ? a.handle : '알 수 없음'; }
 
     // ---------------------------------------------------------------- 사진
-    var imgC = {}, imgQ = {}, imgT = 0;
+    // 사진은 한 번 받으면 이 기기(IndexedDB)에 두고 다시 안 받음 → 빨리 뜨고 서버 전송량도 줄어듦.
+    // 화면 근처에 온 사진만 받고, 조금씩 나눠 동시에 받음 (큰 묶음 하나를 오래 기다리지 않게)
+    var imgC = {}, imgQ = {}, imgT = 0, imgDB = null;
+    function idbI() {
+        if (!imgDB) imgDB = new Promise(function (ok) {
+            try { var r = indexedDB.open('zu-img', 1); r.onupgradeneeded = function () { r.result.createObjectStore('i'); }; r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ok(null); }; }
+            catch (e) { ok(null); }
+        });
+        return imgDB;
+    }
+    function iget(id) {
+        return idbI().then(function (db) { return new Promise(function (ok) {
+            if (!db) return ok(null);
+            try { var q = db.transaction('i').objectStore('i').get(id); q.onsuccess = function () { ok(q.result || null); }; q.onerror = function () { ok(null); }; } catch (e) { ok(null); }
+        }); });
+    }
+    function iput(id, b) { idbI().then(function (db) { try { if (db) db.transaction('i', 'readwrite').objectStore('i').put(b, id); } catch (e) {} }); }
     function img(id) {
         if (!id) return Promise.resolve('');
         if (imgC[id]) return imgC[id];
-        return imgC[id] = new Promise(function (ok) {
-            imgQ[id] = ok; clearTimeout(imgT);
-            imgT = setTimeout(async function () {
-                var q = imgQ; imgQ = {}; var ids = Object.keys(q);
-                for (var i = 0; i < ids.length; i += 30) {
-                    var part = ids.slice(i, i + 30), m = {};
-                    try { m = await rpc('zz_img', { ids: part }) || {}; } catch (e) {}
-                    part.forEach(function (x) {
-                        if (!m[x]) { delete imgC[x]; return q[x](''); }
-                        var b = atob(m[x]), u8 = new Uint8Array(b.length); for (var k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k);
-                        q[x](URL.createObjectURL(new Blob([u8], { type: u8[0] === 0x89 && u8[1] === 0x50 ? 'image/png' : 'image/jpeg' })));
-                    });
-                }
-            }, 60);
+        return imgC[id] = iget(id).then(function (b) {
+            if (b instanceof Blob && b.size) return URL.createObjectURL(b);
+            return new Promise(function (ok) {
+                imgQ[id] = ok; clearTimeout(imgT);
+                imgT = setTimeout(function () {
+                    var q = imgQ; imgQ = {}; var ids = Object.keys(q);
+                    for (var i = 0; i < ids.length; i += 6) (async function (part) {
+                        var m = {};
+                        try { m = await rpc('zz_img', { ids: part }) || {}; } catch (e) {}
+                        part.forEach(function (x) {
+                            if (!m[x]) { delete imgC[x]; return q[x](''); }
+                            var bs = atob(m[x]), u8 = new Uint8Array(bs.length); for (var k = 0; k < bs.length; k++) u8[k] = bs.charCodeAt(k);
+                            var bl = new Blob([u8], { type: u8[0] === 0x89 && u8[1] === 0x50 ? 'image/png' : 'image/jpeg' });
+                            iput(x, bl); q[x](URL.createObjectURL(bl));
+                        });
+                    })(ids.slice(i, i + 6));
+                }, 40);
+            });
         });
     }
+    var imgIO = null;
+    function paintOne(e) {
+        var id = e.getAttribute('data-img'); if (!id) return; e.removeAttribute('data-img');
+        img(id).then(function (u) { if (!u) return; if (e.tagName === 'IMG') e.src = u; else e.style.backgroundImage = 'url("' + u + '")'; e.classList.add('ok'); });
+    }
     function paintImgs(root) {
+        if (!imgIO && 'IntersectionObserver' in window) imgIO = new IntersectionObserver(function (es) {
+            es.forEach(function (x) { if (x.isIntersecting) { imgIO.unobserve(x.target); paintOne(x.target); } });
+        }, { rootMargin: '800px 400px' });
         $$('[data-img]', root).forEach(function (e) {
-            var id = e.getAttribute('data-img'); e.removeAttribute('data-img');
-            img(id).then(function (u) { if (!u) return; if (e.tagName === 'IMG') e.src = u; else e.style.backgroundImage = 'url("' + u + '")'; e.classList.add('ok'); });
+            var id = e.getAttribute('data-img');
+            if (imgIO && !imgC[id]) imgIO.observe(e); else paintOne(e);       // 이미 받은 사진은 바로
         });
     }
     function av(a, cls) {
@@ -1173,7 +1201,7 @@
     function newRedo() { if (view.p === 'new') { var el = $('#nTx'); if (el) newTxt = el.value; render(); } }
     async function newFromBlob(b, add) {
         try {
-            var d = await shrink(b, 1440, add || newImg ? 700000 : 1400000);
+            var d = await shrink(b, 1280, add || newImg ? 450000 : 650000);
             if ((add || newImg) && newImg) { if (newMore.length >= 9) return toast('사진은 10장까지 올릴 수 있어요'); newMore.push(d); } else newImg = d;
             imgReq = null; newRedo();
         } catch (e) { toast('사진을 못 읽었어요'); }
@@ -2173,7 +2201,7 @@
         $('#dGo').onclick = send; $('#dIn').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) send(); };
         $('#dPic').onchange = async function () {
             var f = this.files && this.files[0]; this.value = ''; if (!f) return;
-            var img = ''; try { img = await shrink(f, 1440); } catch (e) {}
+            var img = ''; try { img = await shrink(f, 1280, 450000); } catch (e) {}
             if (!img) return toast('사진을 못 읽었어요');
             put('', img);
         };
@@ -2300,7 +2328,7 @@
         $('#dAim').onclick = function () { gAiImg(null, my, view.to); };
         $('#dPic').onchange = async function () {                     // 사진 보내기 (줄여서)
             var f = this.files && this.files[0]; this.value = ''; if (!f) return;
-            var img = ''; try { img = await shrink(f, 1440); } catch (e) {}
+            var img = ''; try { img = await shrink(f, 1280, 450000); } catch (e) {}
             if (!img) return toast('사진을 못 읽었어요');
             var lid = uid(), d = { id: lid, lid: lid, from_acc: view.me, to_acc: view.to, text: '(사진 보내는 중…)', created_at: new Date().toISOString(), pend: 1 };
             dmLocal.push(d); render();
