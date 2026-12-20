@@ -166,6 +166,7 @@
             stVer = v; loadAt = Date.now(); build();
             if (!myAccs().length) view = { p: 'setup' };
             if ((bg || !force) && writing()) pendR = true; else render();
+            if (myAccs().length && !newsDone) { newsDone = true; if (kept('zu_news') !== NEWS[0].v) setTimeout(function () { if (!document.querySelector('.nwp, .stv') && $('#sheet').hidden) newsPop(); }, 1200); }
         } catch (e) { if (e.code !== 'login') { console.warn('zzunsta load', e.code || (e && e.name) || 'error'); if (!st) render(); } }
         loading = false;
     }
@@ -303,7 +304,7 @@
         if (!st) { $('#nav').hidden = true; top('<span class="logo">zzunsta</span>'); m.innerHTML = '<p class="empty">불러오는 중…</p>'; load(true); return; }
         if (view.p === 'setup' || !myAccs().length) { $('#nav').hidden = true; return renderSetup(m); }
         renderNav();
-        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, dmg: renderGroup, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
+        var f = { home: renderHome, search: renderSearch, act: renderAct, prof: renderProf, post: renderPost, dm: renderDms, dmt: renderThread, dmg: renderGroup, edit: renderEdit, new: renderNew, fl: renderFollowList, set: renderSettings, char: renderChar, ai: renderAi, guide: renderGuide, news: renderNews, rep: renderReports, keys: renderKeys, world: renderWorld, wed: renderWorldEdit }[view.p] || renderHome;
         f(m); paintImgs(document);
         if ($('#psBox')) psWire($('#psBox').dataset.ck);
     }
@@ -1032,6 +1033,7 @@
                 [['auto', '자동'], ['light', '라이트'], ['dark', '다크']].map(function (x) { return '<button type="button" data-thm="' + x[0] + '"' + (theme() === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</span></div>' +
             '<label class="row"><span class="ri">' + ic('globe') + '</span><span class="rt"><b>디엠 번역 보기</b><small>외국어 디엠 밑에 한국어 번역. 글 · 댓글은 밑의 ‘번역 보기’를 누르면 보여요</small></span><input type="checkbox" class="sw" id="trSw"' + (trOn() ? ' checked' : '') + '></label>' +
             row('data-info="1"', 'info', '홈 화면에 추가', '공유 버튼 → 홈 화면에 추가하면 앱처럼 써요') +
+            row('data-news="1"', 'spark', '업데이트 소식', '새로 생긴 기능 · 고친 것') +
             row('data-report="1"', 'flag', '오류 · 버그 제보', '안 되는 것 · 이상한 것을 알려 주세요') + '</div>' +
             (adm && adm.admin ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-go="rep"', 'inbox', '제보함', '') + row('data-go="keys"', 'key', '내 AI 키 등록한 사람', '키 내용은 안 보여요 · 종류 · 계정만') + row('data-go="world"', 'globe', '공용 세계관', '캐릭터들이 고르면 이 세계관 안에서 움직여요') + '</div>'
                 : adm && adm.none ? '<p class="grp-h">관리자</p><div class="grp">' + row('data-claim="1"', 'user', '관리자로 등록', '서버 주인용 · 처음 한 사람만 돼요') + '</div>' : '') +
@@ -1047,6 +1049,7 @@
             }).catch(function () {}).finally(function () { setTimeout(function () { admAsk = null; }, 1500); });
         }
         $('[data-report]', m).onclick = reportSheet;
+        $('[data-news]', m).onclick = function () { go({ p: 'news' }); };
         $('#guideB').onclick = guideSheet;
         var cl = $('[data-claim]', m); if (cl) cl.onclick = async function () {
             if (!(await ask('이 계정(로그인)을 서버 관리자로 등록할까요? 제보함과 공용 세계관을 관리해요. 한 번 정하면 여기서는 바꿀 수 없어요'))) return;
@@ -1123,6 +1126,51 @@
             '캐릭터가 한동안 조용하면 하루 한도를 다 썼을 수 있어요. 캐릭터 설정 맨 아래 <b>오늘 쓴 양</b>을 확인해 보세요.',
             '캐릭터가 댓글을 너무 많이 달면 캐릭터 설정의 <b>댓글 빈도</b>를 가끔 · 안 함으로 낮춰 보세요.']]
     ];
+    // ---- 업데이트 소식 (새 버전이면 앱 열 때 한 번 팝업 · 설정 → 업데이트 소식)
+    var newsDone = false;
+    var NEWS = [
+        { v: '12.20', t: '12월 20일', items: [
+            ['스토리', '홈 맨 위 <b>내 스토리</b>의 ＋로 사진이나 글(배경색 골라서)을 올려요. 24시간 뒤 사라져요.'],
+            ['스토리 보기', '동그라미를 누르면 크게 보여요. 5초마다 넘어가고 왼쪽 · 오른쪽을 눌러 옮겨요. 안 본 스토리는 무지개 테두리예요.'],
+            ['본 사람 · 지우기', '내 스토리에서 <b>n명이 봤어요</b>를 누르면 본 사람 목록, 휴지통으로 지워요.'],
+            ['캐릭터 스토리', '캐릭터도 게시물을 올릴 때 가끔 한 줄 스토리를 같이 올려요.']] },
+        { v: '12.19', t: '12월 19일', items: [
+            ['단체 디엠방', '디엠 오른쪽 위 ＋ → <b>단체방 만들기</b>. 방 안 캐릭터들이 알아서 끼어들고 서로 받아쳐요.'],
+            ['AI 사진 보내기', '1:1 디엠 · 단체방에서 AI 사진을 만들어 보내요. 사진 보내 달라고 하면 캐릭터도 진짜 사진을 보내요.'],
+            ['이모티콘', '디엠에서 이모티콘을 보낼 수 있어요. 캐릭터도 가끔 써요.'],
+            ['디엠 사라짐 고침', '단체방 때문에 다른 1:1 디엠이 안 보이던 것 고침.']] }
+    ];
+    function newsPop(force) {
+        var n = NEWS[0], d = document.createElement('div'); d.className = 'nwp';
+        d.innerHTML = '<div class="nwp-card" role="dialog" aria-label="업데이트 소식"><div class="nwp-top"><span class="gdp-tag"><i>' + n.v.replace('.', '/') + '</i><b></b>UPDATE</span>' +
+            '<button type="button" class="nwp-x" aria-label="닫기">' + ic('x') + '</button></div>' +
+            '<h2>새로 생긴 것들</h2><p class="nwp-sub">' + n.t + ' 업데이트 · ' + n.items.length + '가지</p><ol class="nwp-list">' +
+            n.items.map(function (x, i) { return '<li><span class="gq-n">' + (i + 1) + '</span><div><b>' + x[0] + '</b><p>' + x[1] + '</p></div></li>'; }).join('') +
+            '</ol><div class="nwp-b"><button type="button" class="nwp-all">지난 소식</button><button type="button" class="nwp-ok">확인했어요</button></div></div>';
+        var end = function () { d.classList.add('out'); setTimeout(function () { d.remove(); }, 200); };
+        d.querySelector('.nwp-x').onclick = end; d.querySelector('.nwp-ok').onclick = end;
+        d.querySelector('.nwp-all').onclick = function () { end(); go({ p: 'news' }); };
+        d.onclick = function (e) { if (e.target === d) end(); };
+        document.body.appendChild(d);
+        keep('zu_news', n.v);
+    }
+    function renderNews(m) {
+        top('', hb('back', 'data-back="1"', '뒤로'));
+        m.innerHTML = '<div class="gdp"><div class="gdp-hero"><span class="gdp-tag"><i>' + String(NEWS.length).padStart(2, '0') + '</i><b></b>UPDATE</span>' +
+            '<h1>업데이트 소식</h1><p>새로 생긴 기능과 고친 것을 날짜별로 모았어요</p></div><div class="gdp-list">' +
+            NEWS.map(function (g, i) {
+                return '<section class="gq' + (i === 0 ? ' open' : '') + '"><button type="button" class="gq-h" aria-expanded="' + (i === 0) + '"><span class="gq-n">' + (i + 1) + '</span><b class="gq-t">' + g.t + '</b><span class="gq-b">' + ic('add') + '</span></button>' +
+                    '<div class="gq-a"><div>' + g.items.map(function (x) { return '<p><b>' + x[0] + '</b> · ' + x[1] + '</p>'; }).join('') + '</div></div></section>';
+            }).join('') + '</div></div>';
+        bindCommon();
+        $$('.gq-h', m).forEach(function (h) {
+            h.onclick = function () {
+                var sec = h.parentNode, was = sec.classList.contains('open');
+                $$('.gq', m).forEach(function (x) { x.classList.remove('open'); $('.gq-h', x).setAttribute('aria-expanded', 'false'); });
+                if (!was) { sec.classList.add('open'); h.setAttribute('aria-expanded', 'true'); }
+            };
+        });
+    }
     function guideSheet() { go({ p: 'guide' }); }
     function renderGuide(m) {
         top('', hb('back', 'data-back="1"', '뒤로'));
