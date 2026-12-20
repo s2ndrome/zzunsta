@@ -1,0 +1,14 @@
+name: diag
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 새 칸 있는지 (상태 코드만)
+        env:
+          K: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          U=https://deduzyzoumbinwynwejz.supabase.co/rest/v1
+          for q in "stories?select=meta,imgs,hl&limit=1" "posts?select=photos,ratio,loc,pin&limit=1" "dms?select=react&limit=1"; do
+            echo "${q%%\?*} $(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $K" -H "Authorization: Bearer $K" "$U/$q" --max-time 60)"
+          done
