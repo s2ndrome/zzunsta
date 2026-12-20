@@ -297,6 +297,27 @@ language sql stable security definer set search_path = public as $$
   ) q where x &lt;&gt; o
 $$;
 
+-- ---------------------------------------------------------------- 스토리 (24시간만 보임, 사흘 지나면 지움)
+create table if not exists public.stories (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  text text not null default '' check (char_length(text) &lt;= 300),
+  bg text not null default '',
+  photo uuid references public.images(id) on delete set null,
+  lid text,
+  created_at timestamptz not null default now()
+);
+create index if not exists stories_at on public.stories (created_at desc);
+create table if not exists public.story_views (           -- 누가 봤는지 (내 스토리만 목록이 보임)
+  story uuid not null references public.stories(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  at timestamptz not null default now(),
+  primary key (story, account)
+);
+alter table public.stories enable row level security;
+alter table public.story_views enable row level security;
+
 create or replace function public._state(o uuid, since timestamptz) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare r uuid[]; acc_ids uuid[]; res jsonb;
@@ -360,6 +381,14 @@ begin
     'groups', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'mine', g.owner = o, 'lid', case when g.owner = o then g.lid end, 'at', g.created_at,
                   'members', (select coalesce(jsonb_agg(m.acc order by m.at), '[]') from dm_gmem m where m.gid = g.id)) order by g.created_at), '[]')
                from dm_groups g where g.id in (select gid from mg)),
+    'stories', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'lid', case when s.owner = o then s.lid end, 'account', s.account, 'mine', s.owner = o,
+                  'text', s.text, 'bg', s.bg, 'photo', s.photo, 'at', s.created_at,
+                  'seen', exists (select 1 from story_views v where v.story = s.id and v.account = any(acc_ids)),
+                  'views', case when s.owner = o then (select coalesce(jsonb_agg(jsonb_build_object('account', v.account, 'at', v.at) order by v.at desc), '[]')
+                                                      from story_views v where v.story = s.id and not (v.account = any(acc_ids))) else '[]'::jsonb end)
+                  order by s.created_at), '[]')
+               from stories s join accounts a on a.id = s.account
+               where s.created_at &gt; now() - interval '24 hours' and (s.owner = o or (can_see(o, s.owner) and (not a.private or can_see(s.owner, o))))),
     'dm_reads', (select coalesce(jsonb_object_agg(r.me::text || ':' || r.other::text, r.at), '{}') from dm_reads r where r.me = any(acc_ids))
                 || (select coalesce(jsonb_object_agg(r.me::text || ':' || r.gid::text, r.at), '{}') from dm_greads r where r.me = any(acc_ids))
   ) into res;
@@ -419,7 +448,7 @@ begin
   for a in select * from jsonb_array_elements(acts) loop
     begin
       t := a-&gt;&gt;'t'; nid := null;
-      if bot and t not in ('post', 'post_img', 'comment', 'like', 'clike', 'dm', 'gdm') then raise exception 'not for bot'; end if;
+      if bot and t not in ('post', 'post_img', 'comment', 'like', 'clike', 'dm', 'gdm', 'story', 'story_view') then raise exception 'not for bot'; end if;
       if t = 'acc' then
         -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개.
         -- 내 AI 키를 등록했거나 관리자면 내 계정(zu-me_2 …) · 캐릭터(zu-ai2 …)를 제한 없이
@@ -449,7 +478,7 @@ begin
       end if;
       select id into acc from accounts where owner = o and ckey = coalesce(a-&gt;&gt;'ckey', 'me');
       ma := acc;
-      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read', 'gread') then raise exception 'no account'; end if;
+      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read', 'gread', 'del_story') then raise exception 'no account'; end if;
       if t = 'post' then
         select id into nid from posts where owner = o and lid = a-&gt;&gt;'lid';
         if nid is null then
@@ -581,6 +610,23 @@ begin
         insert into dm_greads (me, gid, at) select x2.id, _gid(o, a-&gt;&gt;'grp'), _ts(a-&gt;&gt;'at') from accounts x2 where x2.id = (a-&gt;&gt;'me')::uuid and x2.owner = o
           and exists (select 1 from dm_gmem m where m.gid = _gid(o, a-&gt;&gt;'grp') and m.acc = x2.id)
         on conflict (me, gid) do update set at = greatest(dm_greads.at, excluded.at) returning me into nid;
+      elsif t = 'story' then             -- 스토리 올리기 (24시간 보임). 사흘 지난 내 스토리 · 사진은 지움
+        delete from images where owner = o and id in (select photo from stories where owner = o and created_at &lt; now() - interval '3 days');
+        delete from stories where owner = o and created_at &lt; now() - interval '3 days';
+        select id into nid from stories where owner = o and lid = a-&gt;&gt;'lid';
+        if nid is null then
+          img := _img(o, a-&gt;&gt;'image', false);
+          if img is null and coalesce(trim(a-&gt;&gt;'text'), '') = '' then raise exception 'empty story'; end if;
+          insert into stories (owner, account, text, bg, photo, lid)
+          values (o, acc, left(coalesce(a-&gt;&gt;'text', ''), 300), left(coalesce(a-&gt;&gt;'bg', ''), 20), img, a-&gt;&gt;'lid') returning id into nid;
+        end if;
+      elsif t = 'del_story' then
+        delete from images where owner = o and id in (select photo from stories where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid'));
+        delete from stories where owner = o and (id::text = a-&gt;&gt;'lid' or lid = a-&gt;&gt;'lid') returning id into nid;
+      elsif t = 'story_view' then        -- 본 스토리 표시 (볼 수 있는 남의 스토리만)
+        insert into story_views (story, account) select s.id, acc from stories s join accounts sa on sa.id = s.account
+          where s.id = (a-&gt;&gt;'id')::uuid and s.owner &lt;&gt; o and can_see(o, s.owner) and (not sa.private or can_see(s.owner, o))
+        on conflict (story, account) do nothing returning story into nid;
       else
         raise exception 'unknown';
       end if;
@@ -1482,7 +1528,9 @@ language sql stable security definer set search_path = public as $$
     (select count(*) from comment_likes),
     (select count(*) || ':' || count(*) filter (where status = 'ok') from follows),
     (select count(*) from accounts),
-    (select coalesce(max(updated_at)::text, '') from acc_profs))
+    (select coalesce(max(updated_at)::text, '') from acc_profs),
+    (select count(*) || ':' || coalesce(max(created_at)::text, '') from stories),
+    (select count(*) from story_views))
 $$;
 revoke all on function public.zz_ver() from public, anon;
 grant execute on function public.zz_ver() to authenticated;

@@ -511,10 +511,114 @@
     function renderHome(m) {
         top('<span class="logo">zzunsta</span>', '', '<button type="button" class="hb" data-go="dm" aria-label="디엠">' + ic('send') + (dmUnread() ? '<i class="dot"></i>' : '') + '</button>');
         var ps = ((st.posts) || []).slice().sort(byAtDesc);
-        var stories = myAccs().concat(Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p.see; })).slice(0, 20);
-        m.innerHTML = '<div class="stories">' + stories.map(function (a) { return '<button type="button" class="story" data-prof="' + esc(a.id) + '"><span class="ring">' + av(a, 'st-av') + '</span><span>' + esc(a.handle) + '</span></button>'; }).join('') + '</div>' +
+        m.innerHTML = storyBar() +
             (ps.length ? ps.map(postHTML).join('') : '<div class="empty"><span class="em-ic">' + ic('cam') + '</span><b>아직 게시물이 없어요</b><small>아래 ＋로 첫 게시물을 올리거나, 검색에서 친구를 찾아 팔로우해 보세요</small></div>');
-        bindCommon(); bindPosts(m);
+        bindCommon(); bindPosts(m); bindStories(m);
+    }
+    // ---- 스토리 (24시간 뒤 사라짐)
+    var SBG = ['#ff2d6f', '#7a4dff', '#ff7a2f', '#14a37f', '#1f7aec', '#0c1014', '#f5c518'];
+    function storyGroups() {               // 계정별로 묶음: 내 계정 먼저, 그다음 안 본 게 있는 계정, 그다음 최근 순
+        var g = {}, order = [];
+        (st.stories || []).forEach(function (s) { if (!g[s.account]) { g[s.account] = []; order.push(s.account); } g[s.account].push(s); });
+        var c = cur();
+        return order.map(function (id) { var l = g[id]; return { id: id, list: l, mine: !!mineIds[id], unseen: l.some(function (s) { return !s.mine && !s.seen; }), at: l[l.length - 1].at }; })
+            .sort(function (a, b) { return (b.id === (c && c.id)) - (a.id === (c && c.id)) || b.mine - a.mine || b.unseen - a.unseen || String(b.at).localeCompare(String(a.at)); });
+    }
+    function storyBar() {
+        var gs = storyGroups(), c = cur(), mineG = gs.filter(function (x) { return c && x.id === c.id; })[0];
+        var me = c ? '<button type="button" class="story" data-story="' + (mineG ? esc(c.id) : '+') + '"><span class="' + (mineG ? 'ring' : 'ring none') + '">' + av(c, 'st-av') + '</span>' +
+            (mineG ? '' : '<i class="st-add">' + ic('plus') + '</i>') + '<span>내 스토리</span></button>' : '';
+        return '<div class="stories">' + me + gs.filter(function (x) { return !(c && x.id === c.id); }).map(function (x) {
+            var a = acc[x.id] || {};
+            return '<button type="button" class="story" data-story="' + esc(x.id) + '"><span class="ring' + (x.unseen ? '' : ' seen') + '">' + av(a, 'st-av') + '</span><span>' + esc(a.handle || '') + '</span></button>';
+        }).join('') + '</div>';
+    }
+    function bindStories(m) {
+        $$('[data-story]', m).forEach(function (b) {
+            b.onclick = function () { if (b.dataset.story === '+') storyNew(); else storyOpen(b.dataset.story); };
+        });
+    }
+    var stv = null;                        // 보는 중인 스토리 { gs, gi, si, t, el }
+    function storyOpen(accId) {
+        var gs = storyGroups(), gi = gs.map(function (x) { return x.id; }).indexOf(accId); if (gi < 0) return;
+        var g = gs[gi], si = 0; if (!g.mine) { for (var i = 0; i < g.list.length; i++) if (!g.list[i].seen) { si = i; break; } }
+        var el = document.createElement('div'); el.className = 'stv'; document.body.appendChild(el);
+        stv = { gs: gs, gi: gi, si: si, el: el, t: null, pause: false };
+        document.body.classList.add('stv-on'); storyShow();
+    }
+    function storyClose() {
+        if (!stv) return; clearTimeout(stv.t); stv.el.remove(); stv = null; document.body.classList.remove('stv-on');
+        if (view.p === 'home') render();
+    }
+    function storyStep(d) {
+        if (!stv) return; var g = stv.gs[stv.gi]; stv.si += d;
+        if (stv.si >= g.list.length) { stv.gi++; stv.si = 0; } else if (stv.si < 0) { stv.gi--; stv.si = stv.gi >= 0 ? stv.gs[stv.gi].list.length - 1 : 0; }
+        if (stv.gi < 0 || stv.gi >= stv.gs.length) return storyClose();
+        storyShow();
+    }
+    function storyShow() {
+        var g = stv.gs[stv.gi], s = g.list[stv.si], a = acc[g.id] || {}, el = stv.el;
+        clearTimeout(stv.t);
+        var bars = g.list.map(function (x, i) { return '<i class="' + (i < stv.si ? 'done' : i === stv.si ? 'now' : '') + '"><b></b></i>'; }).join('');
+        var body = s.photo ? '<img data-img="' + esc(s.photo) + '" alt="">' + (s.text ? '<p class="stv-cap">' + esc(s.text) + '</p>' : '')
+            : '<div class="stv-txt" style="background:' + esc(/^#[0-9a-f]{3,8}$/i.test(s.bg || '') ? s.bg : SBG[0]) + '"><p>' + esc(s.text) + '</p></div>';
+        var vw = s.mine ? (s.views || []).filter(function (v) { return !mineIds[v.account]; }) : [];
+        el.innerHTML = '<div class="stv-card"><div class="stv-bars">' + bars + '</div>' +
+            '<header><button type="button" class="stv-who" data-sprof="' + esc(g.id) + '">' + av(a, 'sm') + '<b>' + esc(a.handle || '') + '</b><small>' + when(s.at) + '</small></button>' +
+            (s.mine ? '<button type="button" class="ic" data-sdel="1" aria-label="지우기">' + ic('trash') + '</button>' : '') +
+            '<button type="button" class="ic" data-sx="1" aria-label="닫기">' + ic('x') + '</button></header>' +
+            '<div class="stv-body">' + body + '<button type="button" class="stv-l" aria-label="이전"></button><button type="button" class="stv-r" aria-label="다음"></button></div>' +
+            (s.mine ? '<button type="button" class="stv-views" data-sviews="1">' + ic('users') + '<span>' + (vw.length ? vw.length + '명이 봤어요' : '아직 본 사람이 없어요') + '</span></button>' : '') + '</div>';
+        paintImgs(el);
+        var bar = el.querySelector('.stv-bars .now b'); if (bar) { bar.style.animationDuration = '5s'; }
+        stv.t = setTimeout(function () { storyStep(1); }, 5000);
+        el.querySelector('.stv-l').onclick = function () { storyStep(-1); };
+        el.querySelector('.stv-r').onclick = function () { storyStep(1); };
+        el.querySelector('[data-sx]').onclick = storyClose;
+        el.querySelector('[data-sprof]').onclick = function () { var id = g.id; storyClose(); go({ p: 'prof', id: id }); };
+        el.onclick = function (e) { if (e.target === el) storyClose(); };
+        var hold = function (on) { if (!stv) return; var b = el.querySelector('.stv-bars .now b'); if (on) { clearTimeout(stv.t); if (b) b.style.animationPlayState = 'paused'; } else { if (b) b.style.animationPlayState = 'running'; stv.t = setTimeout(function () { storyStep(1); }, 2500); } };
+        var d = el.querySelector('[data-sdel]'); if (d) d.onclick = async function () {
+            hold(true); if (!(await ask('이 스토리를 지울까요?'))) return hold(false);
+            try { await act([{ t: 'del_story', lid: s.lid || s.id }]); st.stories = (st.stories || []).filter(function (x) { return x.id !== s.id; }); g.list.splice(stv.si, 1); toast('지웠어요');
+                if (!g.list.length) return storyClose(); if (stv.si >= g.list.length) stv.si = g.list.length - 1; storyShow(); }
+            catch (e) { toast('못 지웠어요'); hold(false); }
+        };
+        var v = el.querySelector('[data-sviews]'); if (v) v.onclick = function () {
+            hold(true);
+            var box = document.createElement('div'); box.className = 'stv-vl';
+            box.innerHTML = '<div class="stv-vl-card"><header><b>본 사람</b><button type="button" class="ic" aria-label="닫기">' + ic('x') + '</button></header>' +
+                (vw.length ? vw.map(function (x) { var p = acc[x.account] || { handle: '알 수 없음' }; return '<div class="li">' + av(p, 'md') + '<span class="rt"><b>' + esc(p.handle) + '</b><small>' + when(x.at) + '</small></span></div>'; }).join('') : '<p class="empty">아직 없어요</p>') + '</div>';
+            el.appendChild(box);
+            box.onclick = function (e) { if (e.target === box || e.target.closest('button')) { box.remove(); hold(false); } };
+        };
+        if (!s.mine && !s.seen) {             // 본 걸로 표시 (지금 계정으로)
+            var c = cur(); s.seen = true;
+            if (c) act([{ t: 'story_view', ckey: c.ckey, id: s.id }]).catch(function () {});
+        }
+    }
+    function storyNew() {
+        var c = cur(); if (!c) return;
+        var f = { img: '', text: '', bg: SBG[0] };
+        var draw = function () {
+            sheet('스토리 올리기', '<div class="sn-pv" style="background:' + f.bg + '">' + (f.img ? '<img src="data:image/jpeg;base64,' + f.img + '" alt="">' : '') +
+                '<textarea id="snTxt" maxlength="300" placeholder="' + (f.img ? '사진에 붙일 말 (선택)' : '하고 싶은 말') + '">' + esc(f.text) + '</textarea></div>' +
+                (f.img ? '' : '<div class="sn-bg">' + SBG.map(function (b) { return '<button type="button" data-snbg="' + b + '" style="background:' + b + '"' + (b === f.bg ? ' class="on"' : '') + ' aria-label="배경색"></button>'; }).join('') + '</div>') +
+                '<div class="sn-b"><label class="pill">' + ic('img') + '<span>' + (f.img ? '사진 바꾸기' : '사진 고르기') + '</span><input type="file" accept="image/*" id="snFile" hidden></label>' +
+                (f.img ? '<button type="button" class="pill" id="snNoImg">' + ic('x') + '<span>사진 빼기</span></button>' : '') + '</div>' +
+                '<p class="sn-note">@' + esc(c.handle) + ' 계정으로 올려요 · 24시간 뒤 사라져요</p><button type="button" class="pill pri sn-go" id="snGo">올리기</button>');
+            var t = $('#snTxt'); t.oninput = function () { f.text = t.value; };
+            $$('[data-snbg]').forEach(function (b) { b.onclick = function () { f.bg = b.dataset.snbg; draw(); }; });
+            $('#snFile').onchange = async function () { var x = this.files && this.files[0]; if (!x) return; try { f.img = await shrink(x, 1440); draw(); } catch (e) { toast('사진을 못 읽었어요'); } };
+            if ($('#snNoImg')) $('#snNoImg').onclick = function () { f.img = ''; draw(); };
+            $('#snGo').onclick = async function () {
+                var b = this; if (!f.img && !f.text.trim()) return toast('사진이나 글을 넣어 주세요');
+                b.disabled = true;
+                try { await act([{ t: 'story', ckey: c.ckey, lid: uid(), text: f.text.trim(), bg: f.img ? '' : f.bg, image: f.img || undefined }]); closeSheet(); toast('스토리를 올렸어요'); load(true); }
+                catch (e) { b.disabled = false; toast('못 올렸어요. 서버 규칙(sql.html)을 다시 돌렸는지 확인해 주세요', 2800); }
+            };
+        };
+        draw();
     }
     function liked(p) { var c = cur(); return !!(c && (p.likes || []).some(function (l) { return l.account === c.id; })); }
     function postHTML(p, full) {

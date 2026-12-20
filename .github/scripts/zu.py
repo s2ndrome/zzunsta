@@ -1028,14 +1028,19 @@ def run_char(c, worlds):
 
     # 4) 새 게시물 (밤낮 상관없이, 마지막 글에서 시간이 지날수록 올릴 확률 ↑) · 주인이 부탁하면 바로
     def make_post(note='', want_img=None):
+        want_story = not note and random.random() < 0.4
         recent = '\n'.join('- ' + (p.get('text') or '')[:120] for p in sorted(mine, key=lambda p: p.get('at') or '')[-5:])
         shot = pick_shot()
         q = ((f"# 최근에 올린 글 (겹치지 않게)\n{recent}\n\n" if recent else '') +
              (f"# 주인이 부탁한 게시물 (이 내용으로, 캐릭터답게)\n{note}\n\n" if note else
               f"# 이번 사진 종류 (사진을 올린다면 꼭 이렇게)\n{shot[1]}. 지금 상황에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n") +
              '# 할 일\n지금 올릴 새 게시물 하나. 일상 · 생각 · 장면 등 캐릭터답게. 글 · 사진 장면 모두 지금 시각 · 계절에 맞게 (밤이면 어두운 하늘 · 조명, 겨울이면 겨울 옷 · 풍경).\n'
-             '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"}')
+             '출력: {"text": "게시물 글 (짧게)", "tr": "한국어 번역 또는 빈칸", "photo": "같이 올릴 사진 장면을 영어로 한 문장 (사진 없으면 빈칸)"' +
+             (', "story": "스토리에 따로 올릴 아주 짧은 한 줄 (지금 기분 · 혼잣말. 게시물과 다른 말. 캐릭터 말투 그대로)"' if want_story else '') + '}')
         r = parse(gemini(sysp, q))
+        sty = str((r or {}).get('story') or '').strip()[:120] if want_story else ''
+        if sty:                                       # 스토리 (24시간 뒤 사라짐) · 같은 부름에서 같이 받아서 한도 · 비용 더 안 씀
+            acts.append({'t': 'story', 'ckey': ck, 'text': sty, 'bg': random.choice(STORY_BG), 'lid': lid('s'), '_u': []})
         t = str((r or {}).get('text') or '').strip()[:2200]
         if not t:
             return None
@@ -1200,6 +1205,9 @@ def learn(c, st):
         for cm in p.get('comments') or []:
             if cm.get('account') == me:
                 m['cms'].add(cm['id'])
+
+
+STORY_BG = ['#ff2d6f', '#7a4dff', '#ff7a2f', '#14a37f', '#1f7aec', '#0c1014']
 
 
 def post_roll(c):
