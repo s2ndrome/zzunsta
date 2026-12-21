@@ -792,3 +792,6 @@ html[data-fs] .pm.txt p { font-size: calc(17px * var(--fs)); }
 html[data-fs] .ph { font-size: calc(13px * var(--fs)); }
 html[data-fs] .li b { font-size: calc(14px * var(--fs)); }
 html[data-fs] .stv-txt p { font-size: calc(22px * var(--fs)); }
+/* 꾸민 스토리가 본 사람 목록 · 질문 · 하이라이트 창을 덮지 않게 */
+.stv-body { isolation: isolate; }
+.stv-vl { z-index: 6; }
